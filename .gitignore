@@ -28,3 +28,6 @@ yarn-error.log*
 Thumbs.db
 desktop.ini
 ~$*
+
+.vercel
+.env*
