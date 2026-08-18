@@ -1,5 +1,7 @@
 # Planyourjob
 
+**라이브: https://planyourjob.vercel.app**
+
 목표 기업이 정해진 취준생에게, **그 기업에 맞는 준비 순서와 일정**을 만들어 주는 서비스.
 
 내 스펙과 가고 싶은 기업을 입력하면 채용 요건과 비교해 부족한 것을 찾아내고,
@@ -95,8 +97,19 @@ docs/                     # 기획 · 디자인 · 마케팅 · 발표 자료
 
 ## 배포
 
-Vercel에 이 저장소를 연결하면 별도 설정 없이 빌드됩니다. 환경 변수는 필요 없습니다.
+Vercel 프로젝트 `planyourjob` 이 이 저장소에 연결되어 있습니다.
+**`main` 에 push 하면 자동 배포됩니다.** 환경 변수는 필요 없습니다.
+
+| 항목 | 값 |
+|---|---|
+| 프로덕션 | https://planyourjob.vercel.app |
+| 대시보드 | https://vercel.com/koleda-ai/planyourjob |
+
+로컬 빌드 확인:
 
 ```bash
 npm run build
 ```
+
+> Windows 에서 `vercel deploy` 를 로컬 빌드로 돌리면 심볼릭 링크 권한 문제(`EPERM`)로
+> 실패합니다. Vercel 서버에서 빌드되므로 push 배포에는 영향이 없습니다.
