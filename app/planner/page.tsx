@@ -12,6 +12,8 @@ import {
   buildPlan,
   daysUntil,
   formatDate,
+  monthKey,
+  monthLabel,
 } from "../lib/planner";
 import {
   loadCustomTasks,
@@ -25,6 +27,13 @@ import {
 } from "../lib/storage";
 import { scoreReadiness } from "../lib/score";
 
+/**
+ * STEP 3 — 로드맵.
+ *
+ * 시험 일정을 표로 나열하면 "언제 뭘 해야 하는지"가 눈에 안 들어옵니다.
+ * 목적지(채용 접수일)를 끝에 두고, 자격증·어학 시험을 그리로 가는
+ * 경유지로 세워서 경로 하나로 읽히게 합니다.
+ */
 export default function PlannerPage() {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [done, setDone] = useState<string[]>([]);
@@ -74,7 +83,7 @@ export default function PlannerPage() {
     const task: CustomTask = {
       id: `custom:${Date.now()}`,
       title,
-      detail: "직접 추가한 과제",
+      detail: "직접 추가한 경유지",
       dueDate: draftDate || undefined,
     };
     const next = [...customs, task];
@@ -82,6 +91,7 @@ export default function PlannerPage() {
     saveCustomTasks(next);
     setDraftTitle("");
     setDraftDate("");
+    setAdding(false);
   }
 
   /** 직접 추가한 과제는 완전히 지우고, 자동 생성 과제는 감춘다 */
@@ -116,16 +126,20 @@ export default function PlannerPage() {
           목표 기업과 현재 스펙을 먼저 알려주세요.
         </p>
         <Link href="/" className="btn">
-          내 스펙 입력하러 가기 →
+          기업 고르러 가기 →
         </Link>
       </main>
     );
   }
 
-  const allTasks = [...plan.ongoing, ...plan.tasks];
+  const stops = [...plan.tasks].sort((a, b) =>
+    (a.dueDate ?? "").localeCompare(b.dueDate ?? ""),
+  );
+  const allTasks = [...plan.ongoing, ...stops];
   const doneCount = allTasks.filter((t) => done.includes(t.id)).length;
   const progress =
     allTasks.length === 0 ? 0 : Math.round((doneCount / allTasks.length) * 100);
+
   // 리포트 화면과 같은 산식을 씁니다 (app/lib/score.ts).
   const readiness = profile
     ? scoreReadiness(profile, plan.company, plan)
@@ -144,14 +158,20 @@ export default function PlannerPage() {
 
   return (
     <main>
+      <div className="steps" aria-hidden>
+        <span className="step-dot on" />
+        <span className="step-dot on" />
+        <span className="step-dot on" />
+      </div>
+
       <p className="eyebrow">STEP 3 · 나만의 플래너</p>
       <h1 className="page-title">
         {profile?.nickname ? `${profile.nickname}님의 ` : ""}
-        {plan.company.name} {plan.hiring.season} 플래너
+        {plan.company.name} {plan.hiring.season} 로드맵
       </h1>
       <p className="page-sub">
-        {plan.company.job} · {profile?.major} {profile?.year} 기준 ·{" "}
-        {formatDate(plan.hiring.applyStart)} 서류 접수 시작
+        {plan.company.job} · {profile?.major} {profile?.year} 기준 · 목적지까지
+        경유지 {stops.length}곳
       </p>
 
       {ownedNames.length > 0 && (
@@ -165,7 +185,7 @@ export default function PlannerPage() {
         </div>
       )}
 
-      <div className="card" style={{ marginTop: 30 }}>
+      <div className="card">
         <div className="stat-row">
           <div className="stat">
             <div className="stat-num stat-num-gold">D-{plan.daysLeft}</div>
@@ -185,21 +205,24 @@ export default function PlannerPage() {
               {doneCount}
               <span className="stat-sub">/{allTasks.length}</span>
             </div>
-            <div className="stat-label">완료한 과제</div>
+            <div className="stat-label">지나온 경유지</div>
           </div>
         </div>
 
-        <div style={{ marginTop: 26 }}>
+        <div style={{ marginTop: 24 }}>
           <div
             style={{
               display: "flex",
               justifyContent: "space-between",
-              fontSize: 12.5,
-              marginBottom: 9,
+              fontSize: 12,
+              marginBottom: 8,
+              color: "var(--muted)",
             }}
           >
-            <strong style={{ letterSpacing: "0.02em" }}>플래너 진행률</strong>
-            <span style={{ color: "var(--muted)" }}>{progress}%</span>
+            <strong style={{ fontWeight: 600, color: "var(--ink)" }}>
+              여정 진행률
+            </strong>
+            <span>{progress}%</span>
           </div>
           <div className="gauge">
             <div className="gauge-fill" style={{ width: `${progress}%` }} />
@@ -209,16 +232,18 @@ export default function PlannerPage() {
 
       {plan.lateCount > 0 && (
         <div className="notice notice-warn">
-          <strong>일정이 안 맞는 과제가 {plan.lateCount}개 있습니다.</strong>
+          <strong>
+            이번 시즌 안에 못 닿는 경유지가 {plan.lateCount}곳 있습니다.
+          </strong>
           <br />
-          아래 &lsquo;시즌 초과&rsquo; 표시된 과제는 시험일이 {plan.hiring.season}{" "}
-          접수 시작({formatDate(plan.hiring.applyStart)}) 이후라서 이번 지원서에는
-          넣을 수 없습니다.
+          아래 &lsquo;시즌 초과&rsquo; 표시된 일정은 시험일이{" "}
+          {plan.hiring.season} 접수 시작({formatDate(plan.hiring.applyStart)})
+          이후라서 이번 지원서에는 넣을 수 없습니다.
           {laterSeason && (
             <div style={{ marginTop: 14 }}>
               <button
                 type="button"
-                className="btn btn-ghost"
+                className="btn btn-ghost btn-sm"
                 onClick={() => switchSeason(laterSeason.id)}
               >
                 {laterSeason.season} 목표로 다시 계산하기
@@ -228,119 +253,143 @@ export default function PlannerPage() {
         </div>
       )}
 
+      {/* ── 로드맵 ─────────────────────────────── */}
       <div className="card">
         <div className="card-head">
-          <h2 className="section-title">내 스펙 vs 합격자 스펙</h2>
-          <span className="card-note">
-            {plan.company.name} 공개 합격 후기 기준
-          </span>
+          <h2 className="section-title">목적지까지 가는 길</h2>
+          <span className="card-note">경유지를 누르면 통과 처리됩니다</span>
         </div>
-        <table className="gap-table">
-          <thead>
-            <tr>
-              <th style={{ width: "34%" }}>항목</th>
-              <th style={{ width: "24%" }}>지금 나</th>
-              <th style={{ width: "26%" }}>합격자 기준</th>
-              <th style={{ width: "16%" }}>판정</th>
-            </tr>
-          </thead>
-          <tbody>
-            {plan.gaps.map((g) => (
-              <tr key={g.label}>
-                <td className="gap-name">{g.label}</td>
-                <td>{g.mine}</td>
-                <td className="gap-target">{g.target}</td>
-                <td>
-                  <span
-                    className={g.met ? "badge badge-ok" : "badge badge-gold"}
-                  >
-                    {g.met ? "충족" : "보완 필요"}
-                  </span>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
 
-      <div className="card">
-        <div className="card-head">
-          <h2 className="section-title">자격증 · 과제 체크리스트</h2>
-          <div className="btn-row">
-            {hidden.length > 0 && (
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm"
-                onClick={restoreHidden}
-              >
-                지운 과제 {hidden.length}개 되살리기
-              </button>
-            )}
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm"
-              onClick={() => setAdding((v) => !v)}
-            >
-              {adding ? "닫기" : "+ 과제 추가"}
-            </button>
+        <div className="road">
+          {/* 출발점 */}
+          <div className="road-stop road-start">
+            <span className="road-dot" aria-hidden>
+              ●
+            </span>
+            <div className="road-when">지금</div>
+            <div className="road-title">여기서 출발합니다</div>
+            <div className="road-meta">
+              {profile?.major} {profile?.year} · 학점{" "}
+              {profile?.gpa ? profile.gpa.toFixed(2) : "미입력"} · TOEIC{" "}
+              {profile?.toeic || "미보유"}
+            </div>
+          </div>
+
+          {/* 경유지 */}
+          {stops.map((task, i) => {
+            const isDone = done.includes(task.id);
+            const prev = stops[i - 1];
+            const showMonth =
+              task.dueDate &&
+              (!prev?.dueDate ||
+                monthKey(prev.dueDate) !== monthKey(task.dueDate));
+
+            return (
+              <div key={task.id}>
+                {showMonth && task.dueDate && (
+                  <div className="road-gap">
+                    {monthLabel(monthKey(task.dueDate))}
+                  </div>
+                )}
+
+                <div className={isDone ? "road-stop done" : "road-stop"}>
+                  <button
+                    type="button"
+                    className={isDone ? "road-dot on" : "road-dot"}
+                    aria-pressed={isDone}
+                    aria-label={`${task.title} 통과 표시`}
+                    onClick={() => toggle(task.id)}
+                  >
+                    {isDone ? "✓" : i + 1}
+                  </button>
+
+                  <div className="road-when">
+                    {task.dueDate ? `D-${daysUntil(task.dueDate)}` : "상시"}
+                  </div>
+
+                  <div className="road-title">
+                    {task.title}
+                    <span className="badge">{task.kind}</span>
+                    {task.priority === "필수" && (
+                      <span className="badge badge-gold">필수</span>
+                    )}
+                    {task.tooLate && (
+                      <span className="badge badge-late">시즌 초과</span>
+                    )}
+                  </div>
+
+                  <div className="road-meta">
+                    {task.dueDate && `${formatDate(task.dueDate)} · `}
+                    {task.detail}
+                  </div>
+
+                  {task.applyStart && (
+                    <div className="road-apply">
+                      원서 접수 {formatDate(task.applyStart)} 시작 (D-
+                      {daysUntil(task.applyStart)})
+                    </div>
+                  )}
+
+                  <div className="road-actions">
+                    <button
+                      type="button"
+                      className="icon-btn"
+                      aria-label={`${task.title} 경로에서 빼기`}
+                      onClick={() => removeTask(task)}
+                    >
+                      ×
+                    </button>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+
+          {/* 목적지 */}
+          <div className="road-goal">
+            <span className="road-goal-flag">목적지 · 채용</span>
+            <div className="road-goal-title">
+              {plan.company.name} {plan.hiring.season} 서류 접수
+            </div>
+            <div className="road-goal-dday">D-{plan.daysLeft}</div>
+            <div className="road-goal-meta">
+              {formatDate(plan.hiring.applyStart)} 접수 시작 ·{" "}
+              {formatDate(plan.hiring.applyEnd)} 마감
+              <br />
+              전형 {plan.company.aptitudeTest} · {plan.company.job}
+            </div>
           </div>
         </div>
 
-        {plan.ongoing.length > 0 && (
-          <>
-            <p className="eyebrow" style={{ marginBottom: 4 }}>
-              학기 내내 관리
-            </p>
-            {plan.ongoing.map((t, i) => (
-              <CheckRow
-                key={t.id}
-                task={t}
-                index={i}
-                done={done.includes(t.id)}
-                onToggle={toggle}
-                onRemove={removeTask}
-              />
-            ))}
-          </>
-        )}
-
-        {plan.tasks.length > 0 && (
-          <>
-            <p
-              className="eyebrow"
-              style={{ margin: plan.ongoing.length > 0 ? "24px 0 4px" : "0 0 4px" }}
+        <div className="btn-row" style={{ marginTop: 24 }}>
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            onClick={() => setAdding((v) => !v)}
+          >
+            {adding ? "닫기" : "경유지 직접 추가"}
+          </button>
+          {hidden.length > 0 && (
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={restoreHidden}
             >
-              마감이 있는 과제
-            </p>
-            {plan.tasks.map((t, i) => (
-              <CheckRow
-                key={t.id}
-                task={t}
-                index={i}
-                done={done.includes(t.id)}
-                onToggle={toggle}
-                onRemove={removeTask}
-              />
-            ))}
-          </>
-        )}
-
-        {allTasks.length === 0 && (
-          <p className="card-note">
-            과제를 모두 지웠습니다. 위 버튼으로 되살리거나 새로 추가하세요.
-          </p>
-        )}
+              뺀 경유지 {hidden.length}곳 되돌리기
+            </button>
+          )}
+        </div>
 
         {adding && (
           <div className="add-panel">
             <div className="add-grid">
               <label className="field" style={{ marginBottom: 0 }}>
-                <span className="field-label">과제 이름</span>
+                <span className="field-label">경유지 이름</span>
                 <input
                   type="text"
                   value={draftTitle}
-                  placeholder="예: 현장실습 지원서 제출"
-                  maxLength={60}
+                  placeholder="예: 자소서 첨삭 받기"
+                  maxLength={40}
                   onChange={(e) => setDraftTitle(e.target.value)}
                   onKeyDown={(e) => {
                     if (e.key === "Enter") {
@@ -352,7 +401,7 @@ export default function PlannerPage() {
               </label>
               <label className="field" style={{ marginBottom: 0 }}>
                 <span className="field-label">
-                  마감일<span className="field-hint">비우면 상시 과제</span>
+                  날짜<span className="field-hint">비우면 상시</span>
                 </span>
                 <input
                   type="date"
@@ -360,9 +409,11 @@ export default function PlannerPage() {
                   onChange={(e) => setDraftDate(e.target.value)}
                 />
               </label>
+            </div>
+            <div className="btn-row" style={{ marginTop: 16 }}>
               <button
                 type="button"
-                className="btn"
+                className="btn btn-sm"
                 onClick={addTask}
                 disabled={draftTitle.trim() === ""}
               >
@@ -373,129 +424,56 @@ export default function PlannerPage() {
         )}
       </div>
 
-      <div className="card">
-        <div className="card-head">
-          <h2 className="section-title">월별 계획표</h2>
-          <span className="card-note">
-            과제가 있는 달 {plan.months.length}개 · 총 {plan.tasks.length}개 과제
-          </span>
-        </div>
-        {plan.months.length === 0 ? (
-          <p className="card-note">마감이 있는 과제가 없습니다.</p>
-        ) : (
-          plan.months.map((m, i) => (
-            <div
-              key={m.key}
-              className="month-row"
-              style={{ animationDelay: `${0.04 * i}s` }}
-            >
-              <div>
-                <div className="month-key">{m.label}</div>
-                <div className="month-count">과제 {m.tasks.length}개</div>
-              </div>
-              <div>
-                {m.tasks.map((t) => (
-                  <div
-                    key={t.id}
-                    className={
-                      done.includes(t.id) ? "plan-item is-done" : "plan-item"
-                    }
-                  >
-                    <span className="plan-date">
-                      {t.dueDate ? t.dueDate.slice(5).replace("-", "/") : ""}
-                    </span>
-                    <strong>{t.title}</strong>
-                    <span className="badge">{t.kind}</span>
-                    {t.tooLate && (
-                      <span className="badge badge-late">시즌 초과</span>
-                    )}
-                  </div>
-                ))}
-              </div>
-            </div>
-          ))
-        )}
-      </div>
+      {/* ── 상시 과제 ──────────────────────────── */}
+      {plan.ongoing.length > 0 && (
+        <div className="card">
+          <div className="card-head">
+            <h2 className="section-title">경로와 상관없이 계속</h2>
+            <span className="card-note">날짜가 없는 과제</span>
+          </div>
 
-      <div className="btn-row" style={{ marginTop: 26 }}>
+          {plan.ongoing.map((task) => {
+            const isDone = done.includes(task.id);
+            return (
+              <div
+                key={task.id}
+                className={isDone ? "always-item done" : "always-item"}
+              >
+                <button
+                  type="button"
+                  className={isDone ? "check-box on" : "check-box"}
+                  aria-pressed={isDone}
+                  aria-label={`${task.title} 완료 표시`}
+                  onClick={() => toggle(task.id)}
+                >
+                  ✓
+                </button>
+                <div className="check-body">
+                  <div className="check-title">
+                    {task.title}
+                    <span className="badge">{task.kind}</span>
+                  </div>
+                  <p className="check-detail">{task.detail}</p>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      <div className="btn-row" style={{ marginTop: 24 }}>
         <Link href="/dday" className="btn">
-          D-day 카운트다운 보기 →
+          D-day로 보기 →
         </Link>
-        <Link href="/" className="btn btn-ghost">
+        <Link href="/spec" className="btn btn-ghost">
           스펙 다시 입력
         </Link>
       </div>
 
       <p className="footnote">
-        ※ 합격자 스펙과 시험 일정은 프로토타입용 예시 데이터입니다. 실제 원서
-        접수일은 각 기업 채용 페이지와 큐넷에서 반드시 다시 확인하세요.
+        ※ 일정은 프로토타입용 예시 데이터입니다. 실제 접수일은 각 기업 채용
+        페이지와 큐넷 공고로 반드시 확인하세요.
       </p>
     </main>
-  );
-}
-
-function CheckRow({
-  task,
-  index,
-  done,
-  onToggle,
-  onRemove,
-}: {
-  task: Task;
-  index: number;
-  done: boolean;
-  onToggle: (id: string) => void;
-  onRemove: (task: Task) => void;
-}) {
-  return (
-    <div
-      className={done ? "check-item done" : "check-item"}
-      style={{ animationDelay: `${0.03 * index}s` }}
-    >
-      <button
-        type="button"
-        className="check-hit"
-        aria-pressed={done}
-        onClick={() => onToggle(task.id)}
-      >
-        <span className="check-box">✓</span>
-        <span className="check-body">
-          <span className="check-title">
-            {task.title}
-            <span
-              className={
-                task.priority === "필수" ? "badge badge-gold" : "badge"
-              }
-            >
-              {task.priority}
-            </span>
-            <span className="badge">{task.kind}</span>
-            {task.tooLate && <span className="badge badge-late">시즌 초과</span>}
-          </span>
-          <span className="check-detail">
-            {task.detail}
-            {task.dueDate && (
-              <>
-                {" · "}
-                <strong>{formatDate(task.dueDate)}</strong> (D-
-                {daysUntil(task.dueDate)})
-              </>
-            )}
-            {task.applyStart && (
-              <> · 원서 접수 시작 {task.applyStart.replaceAll("-", ".")}</>
-            )}
-          </span>
-        </span>
-      </button>
-      <button
-        type="button"
-        className="icon-btn"
-        aria-label={`${task.title} 삭제`}
-        title="이 과제 삭제"
-        onClick={() => onRemove(task)}
-      >
-        ×
-      </button>
-    </div>
   );
 }

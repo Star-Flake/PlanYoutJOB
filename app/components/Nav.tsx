@@ -4,9 +4,9 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 
 const ITEMS = [
-  { href: "/", label: "내 스펙 입력" },
-  { href: "/report", label: "분석 리포트" },
-  { href: "/planner", label: "나만의 플래너" },
+  { href: "/", label: "기업 선택" },
+  { href: "/spec", label: "내 스펙" },
+  { href: "/planner", label: "플래너" },
   { href: "/dday", label: "D-day" },
 ];
 
@@ -17,7 +17,7 @@ export default function Nav() {
     <header className="topbar">
       <div className="topbar-inner">
         <Link href="/" className="brand">
-          취업 플래너<span>.</span>
+          Planyourjob<span>.</span>
         </Link>
         <nav className="nav">
           {ITEMS.map((item) => (

@@ -1,371 +1,189 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { CERTS, COMPANIES, MAJORS, OPIC_ORDER, OpicGrade } from "./lib/data";
-import {
-  EMPTY_PROFILE,
-  Profile,
-  daysUntil,
-  formatDate,
-  recommendHiringWindow,
-} from "./lib/planner";
+import { COMPANIES, getCert } from "./lib/data";
+import { EMPTY_PROFILE, recommendHiringWindow } from "./lib/planner";
 import { loadProfile, saveProfile } from "./lib/storage";
-import { topicParticle } from "./lib/korean";
 
-/** 어학은 점수/등급으로 따로 받으므로 칩 목록에서는 뺀다 */
-const SELECTABLE_CERTS = CERTS.filter((c) => c.category !== "어학");
-
-const YEARS = ["1학년", "2학년", "3학년", "4학년", "졸업예정", "졸업"];
-
-export default function SpecInputPage() {
+/**
+ * STEP 1 — 빈 화면에 검색창 하나.
+ *
+ * 첫 화면에서 목록을 늘어놓으면 고르기 전에 지칩니다.
+ * 검색창을 누르면 그때 목록이 열리고, 타이핑하면 좁혀집니다.
+ */
+export default function LandingPage() {
   const router = useRouter();
-  const [profile, setProfile] = useState<Profile>(EMPTY_PROFILE);
-  const [mounted, setMounted] = useState(false);
-  const [certDraft, setCertDraft] = useState("");
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [query, setQuery] = useState("");
+  const [open, setOpen] = useState(false);
+  const [cursor, setCursor] = useState(0);
 
-  // 저장된 입력값이 있으면 불러와서 이어서 수정할 수 있게 한다.
+  const results = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return COMPANIES;
+    // 기업명 · 직무 · 관련 전공까지 걸리게 한다 ("기계" 로도 현대차가 나오도록)
+    return COMPANIES.filter((c) =>
+      [c.name, c.job, ...c.majors].join(" ").toLowerCase().includes(q),
+    );
+  }, [query]);
+
   useEffect(() => {
-    const saved = loadProfile();
-    if (saved) setProfile(saved);
-    setMounted(true);
-  }, []);
+    setCursor(0);
+  }, [query]);
 
-  const company = COMPANIES.find((c) => c.id === profile.companyId);
-  const hiring = company?.hiring.find((h) => h.id === profile.hiringId);
-
-  function update<K extends keyof Profile>(key: K, value: Profile[K]) {
-    setProfile((prev) => ({ ...prev, [key]: value }));
-  }
-
-  function pickCompany(id: string) {
-    const next = COMPANIES.find((c) => c.id === id);
-    setProfile((prev) => ({
-      ...prev,
+  function choose(id: string) {
+    const company = COMPANIES.find((c) => c.id === id);
+    if (!company) return;
+    const saved = loadProfile() ?? EMPTY_PROFILE;
+    saveProfile({
+      ...saved,
       companyId: id,
-      // 기업을 바꾸면 목표 시즌도 권장값으로 다시 잡는다.
-      hiringId: next ? recommendHiringWindow(next).id : "",
-    }));
+      hiringId: recommendHiringWindow(company).id,
+    });
+    router.push("/spec");
   }
 
-  function toggleCert(id: string) {
-    setProfile((prev) => ({
-      ...prev,
-      ownedCerts: prev.ownedCerts.includes(id)
-        ? prev.ownedCerts.filter((c) => c !== id)
-        : [...prev.ownedCerts, id],
-    }));
-  }
-
-  function addCustomCert() {
-    const name = certDraft.trim();
-    if (!name) return;
-    // 목록에 이미 있는 자격증이면 그 칩을 켜주는 편이 정확하다.
-    const known = SELECTABLE_CERTS.find((c) => c.name === name);
-    if (known) {
-      if (!profile.ownedCerts.includes(known.id)) toggleCert(known.id);
-      setCertDraft("");
+  function onKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      setOpen(true);
+      setCursor((c) => Math.min(c + 1, results.length - 1));
       return;
     }
-    if (profile.customCerts.includes(name)) {
-      setCertDraft("");
+    if (e.key === "ArrowUp") {
+      e.preventDefault();
+      setCursor((c) => Math.max(c - 1, 0));
       return;
     }
-    setProfile((prev) => ({
-      ...prev,
-      customCerts: [...prev.customCerts, name],
-    }));
-    setCertDraft("");
+    if (e.key === "Enter") {
+      e.preventDefault();
+      const target = results[cursor];
+      if (target) choose(target.id);
+      return;
+    }
+    if (e.key === "Escape") {
+      setOpen(false);
+      inputRef.current?.blur();
+    }
   }
-
-  function removeCustomCert(name: string) {
-    setProfile((prev) => ({
-      ...prev,
-      customCerts: prev.customCerts.filter((c) => c !== name),
-    }));
-  }
-
-  const ready = profile.companyId !== "" && profile.major !== "";
-
-  function submit(e: React.FormEvent) {
-    e.preventDefault();
-    if (!ready) return;
-    saveProfile(profile);
-    // 입력 → 분석 리포트 → 계획표 순서로 흐릅니다 (기획서 6. 사용자 플로우).
-    router.push("/report");
-  }
-
-  const majorMatch =
-    company && profile.major ? company.majors.includes(profile.major) : null;
 
   return (
-    <main>
-      <p className="eyebrow">STEP 1 · 내 스펙 입력</p>
-      <h1 className="page-title">
-        목표 기업만 정하면,
-        <br />
-        남은 일정은 플래너가 계산합니다.
-      </h1>
-      <p className="page-sub">
-        지금 스펙과 목표 기업 합격자 스펙을 비교해서 부족한 자격증·어학·학점을 찾고,
-        시험 일정에 맞춰 월별 계획표와 D-day를 만들어 드립니다.
-      </p>
+    <main className="land">
+      <h1 className="land-title">어디에 가고 싶으신가요?</h1>
+      <p className="land-sub">기업 하나만 정하면 나머지는 저희가 계산합니다.</p>
 
-      <form onSubmit={submit} style={{ marginTop: 32 }}>
-        <div className="card">
-          <div className="card-head">
-            <h2 className="section-title">목표 설정</h2>
-            <span className="card-note">가장 중요한 두 칸입니다</span>
-          </div>
+      <div className="search-wrap">
+        <div className="search-field">
+          <svg
+            className="search-icon"
+            viewBox="0 0 16 16"
+            fill="none"
+            aria-hidden
+          >
+            <circle
+              cx="7"
+              cy="7"
+              r="5"
+              stroke="currentColor"
+              strokeWidth="1.6"
+            />
+            <path
+              d="M11 11l4 4"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              strokeLinecap="round"
+            />
+          </svg>
 
-          <label className="field">
-            <span className="field-label">목표 기업 · 직무</span>
-            <select
-              value={profile.companyId}
-              onChange={(e) => pickCompany(e.target.value)}
+          <input
+            ref={inputRef}
+            className="search-input"
+            type="text"
+            value={query}
+            placeholder="기업 · 직무 · 전공으로 찾기"
+            aria-label="목표 기업 검색"
+            aria-expanded={open}
+            onFocus={() => setOpen(true)}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={onKeyDown}
+          />
+
+          {query && (
+            <button
+              type="button"
+              className="search-clear"
+              aria-label="검색어 지우기"
+              onClick={() => {
+                setQuery("");
+                inputRef.current?.focus();
+              }}
             >
-              <option value="">기업을 선택하세요</option>
-              {COMPANIES.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name} — {c.job}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          {company && (
-            <>
-              <label className="field">
-                <span className="field-label">
-                  목표 채용 시즌
-                  <span className="field-hint">
-                    이 시즌 접수일을 기준으로 계획을 역산합니다
-                  </span>
-                </span>
-                <select
-                  value={profile.hiringId}
-                  onChange={(e) => update("hiringId", e.target.value)}
-                >
-                  {company.hiring.map((h) => (
-                    <option key={h.id} value={h.id}>
-                      {h.season} (접수 {h.applyStart.replaceAll("-", ".")} ~{" "}
-                      {h.applyEnd.slice(5).replaceAll("-", ".")})
-                    </option>
-                  ))}
-                </select>
-              </label>
-
-              {mounted && hiring && (
-                <div className="notice">
-                  <strong>{company.name}</strong> {company.job} · 합격자 평균 학점{" "}
-                  {company.avgGpa.toFixed(2)} / TOEIC {company.avgToeic} / OPIc{" "}
-                  {company.minOpic} 이상 · 필기전형 {company.aptitudeTest}
-                  <br />
-                  선택한 <strong>{hiring.season}</strong> 접수 시작까지{" "}
-                  <strong>{daysUntil(hiring.applyStart)}일</strong> 남았습니다 (
-                  {formatDate(hiring.applyStart)}).
-                </div>
-              )}
-            </>
+              ×
+            </button>
           )}
         </div>
 
-        <div className="card">
-          <div className="card-head">
-            <h2 className="section-title">지금 내 스펙</h2>
-            <span className="card-note">모르는 칸은 비워 두면 0으로 봅니다</span>
-          </div>
-
-          <div className="grid-2">
-            <label className="field">
-              <span className="field-label">
-                닉네임<span className="field-hint">플래너 제목에 들어갑니다</span>
-              </span>
-              <input
-                type="text"
-                value={profile.nickname}
-                placeholder="예: 공대생 김사자"
-                onChange={(e) => update("nickname", e.target.value)}
-              />
-            </label>
-
-            <label className="field">
-              <span className="field-label">전공</span>
-              <select
-                value={profile.major}
-                onChange={(e) => update("major", e.target.value)}
-              >
-                <option value="">전공을 선택하세요</option>
-                {MAJORS.map((m) => (
-                  <option key={m} value={m}>
-                    {m}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
-
-          {majorMatch === false && company && (
-            <div className="notice notice-warn" style={{ marginBottom: 20 }}>
-              {company.name} {topicParticle(company.job)} 주로{" "}
-              {company.majors.slice(0, 3).join(" · ")} 전공을 뽑습니다. 지원은
-              가능하지만 직무 연관성을 자기소개서에서 직접 설명해야 합니다.
-            </div>
-          )}
-
-          <div className="grid-3">
-            <label className="field">
-              <span className="field-label">학년</span>
-              <select
-                value={profile.year}
-                onChange={(e) => update("year", e.target.value)}
-              >
-                {YEARS.map((y) => (
-                  <option key={y} value={y}>
-                    {y}
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            <label className="field">
-              <span className="field-label">
-                학점<span className="field-hint">4.5 만점</span>
-              </span>
-              <input
-                type="number"
-                step="0.01"
-                min="0"
-                max="4.5"
-                value={profile.gpa || ""}
-                placeholder="3.42"
-                onChange={(e) => update("gpa", Number(e.target.value))}
-              />
-            </label>
-
-            <label className="field">
-              <span className="field-label">
-                TOEIC<span className="field-hint">없으면 비움</span>
-              </span>
-              <input
-                type="number"
-                step="5"
-                min="0"
-                max="990"
-                value={profile.toeic || ""}
-                placeholder="720"
-                onChange={(e) => update("toeic", Number(e.target.value))}
-              />
-            </label>
-          </div>
-
-          <label className="field">
-            <span className="field-label">OPIc 등급</span>
-            <select
-              value={profile.opic}
-              onChange={(e) => update("opic", e.target.value as OpicGrade)}
-            >
-              {OPIC_ORDER.map((g) => (
-                <option key={g} value={g}>
-                  {g}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          <div className="field">
-            <span className="field-label">
-              이미 보유한 자격증
-              <span className="field-hint">
-                선택한 것은 플래너에서 제외됩니다
-              </span>
-            </span>
-            <div className="chips">
-              {SELECTABLE_CERTS.map((cert) => {
-                const on = profile.ownedCerts.includes(cert.id);
-                return (
-                  <label key={cert.id} className={on ? "chip on" : "chip"}>
-                    <input
-                      type="checkbox"
-                      checked={on}
-                      onChange={() => toggleCert(cert.id)}
-                    />
-                    <span className={on ? "chip-mark" : undefined}>
-                      {on ? "✓" : "+"}
-                    </span>
-                    {cert.name}
-                  </label>
-                );
-              })}
-            </div>
-          </div>
-
-          <div className="field" style={{ marginBottom: 0 }}>
-            <span className="field-label">
-              기타 자격증 · 수상 · 어학
-              <span className="field-hint">
-                위 목록에 없는 것을 직접 적어 주세요
-              </span>
-            </span>
-            <div className="inline-add">
-              <input
-                type="text"
-                value={certDraft}
-                placeholder="예: 위험물산업기사, HSK 5급, 캡스톤 경진대회 은상"
-                maxLength={40}
-                onChange={(e) => setCertDraft(e.target.value)}
-                onKeyDown={(e) => {
-                  // 폼 전체가 제출되는 것을 막고 항목만 추가한다.
-                  if (e.key === "Enter") {
-                    e.preventDefault();
-                    addCustomCert();
-                  }
-                }}
-              />
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm"
-                onClick={addCustomCert}
-                disabled={certDraft.trim() === ""}
-              >
-                추가
-              </button>
+        {open && (
+          <div className="search-panel">
+            <div className="search-panel-head">
+              {query.trim()
+                ? `${results.length}개 기업`
+                : "지금 데이터가 준비된 기업"}
             </div>
 
-            {profile.customCerts.length > 0 && (
-              <div className="chips" style={{ marginTop: 12 }}>
-                {profile.customCerts.map((name) => (
-                  <span key={name} className="chip on">
-                    <span className="chip-mark">✓</span>
-                    {name}
+            {results.length === 0 ? (
+              <p className="search-empty">
+                찾는 기업이 아직 없습니다.
+                <br />
+                프로토타입에는 7곳의 데이터만 들어 있습니다.
+              </p>
+            ) : (
+              <ul className="search-list">
+                {results.map((company, i) => (
+                  <li key={company.id}>
                     <button
                       type="button"
-                      className="chip-x"
-                      aria-label={`${name} 삭제`}
-                      onClick={() => removeCustomCert(name)}
+                      className={i === cursor ? "search-item on" : "search-item"}
+                      onMouseEnter={() => setCursor(i)}
+                      onClick={() => choose(company.id)}
                     >
-                      ×
+                      <div className="search-name">{company.name}</div>
+                      <div className="search-job">{company.job}</div>
+                      <div className="search-tags">
+                        <span className="search-tag">
+                          학점 <strong>{company.avgGpa.toFixed(2)}</strong>
+                        </span>
+                        <span className="search-tag">
+                          TOEIC <strong>{company.avgToeic}</strong>
+                        </span>
+                        {company.coreCerts.map((id) => (
+                          <span
+                            key={id}
+                            className="search-tag search-tag-gold"
+                          >
+                            <strong>{getCert(id)?.name ?? id}</strong> 필수
+                          </span>
+                        ))}
+                      </div>
                     </button>
-                  </span>
+                  </li>
                 ))}
-              </div>
+              </ul>
             )}
           </div>
-        </div>
+        )}
 
-        <div className="btn-row" style={{ marginTop: 26 }}>
-          <button type="submit" className="btn" disabled={!ready}>
-            내 준비도 분석하기 →
-          </button>
-          {!ready && (
-            <span className="card-note">목표 기업과 전공은 필수입니다</span>
-          )}
-        </div>
-      </form>
+        {!open && (
+          <p className="search-hint">
+            <kbd>↑</kbd> <kbd>↓</kbd> 로 이동, <kbd>Enter</kbd> 로 선택
+          </p>
+        )}
+      </div>
 
-      <p className="footnote">
-        ※ 프로토타입 단계라 기업·자격증 일정은 내장된 예시 데이터를 사용합니다.
-        실제 서비스에서는 채용 공고 API와 큐넷 시험 일정을 연동합니다.
+      <p className="land-foot">
+        프로토타입 단계라 기업·자격증 일정은 내장된 예시 데이터를 사용합니다.
+        실제 서비스에서는 채용 공고와 큐넷 시험 일정을 연동합니다.
       </p>
     </main>
   );

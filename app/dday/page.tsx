@@ -90,14 +90,14 @@ export default function DdayPage() {
   if (!plan || allEvents.length === 0) {
     return (
       <main className="card empty">
-        <p className="eyebrow">STEP 4 · D-day</p>
+        <p className="eyebrow">D-DAY · 남은 일정</p>
         <p>
           카운트다운할 일정이 없습니다.
           <br />
           목표 기업을 먼저 정하면 채용·시험 일정을 모아 보여드립니다.
         </p>
         <Link href="/" className="btn">
-          내 스펙 입력하러 가기 →
+          기업 고르러 가기 →
         </Link>
       </main>
     );
@@ -107,7 +107,7 @@ export default function DdayPage() {
 
   return (
     <main>
-      <p className="eyebrow">STEP 4 · D-day</p>
+      <p className="eyebrow">D-DAY · 남은 일정</p>
       <h1 className="page-title">놓치면 6개월을 기다립니다</h1>
       <p className="page-sub">
         {plan.company.name} 채용 일정과 내 플래너 과제를 급한 순서로 세웠습니다.
@@ -132,7 +132,7 @@ export default function DdayPage() {
                 {clock.seconds}
               </span>
             </span>
-            <span style={{ color: "var(--muted)" }}>남았습니다</span>
+            <span style={{ color: "var(--muted)" }}> 남았습니다</span>
           </div>
           {nearest.applyNote && (
             <div className="hero-note">{nearest.applyNote}</div>
@@ -215,7 +215,7 @@ export default function DdayPage() {
         <Link href="/planner" className="btn">
           ← 플래너로 돌아가기
         </Link>
-        <Link href="/" className="btn btn-ghost">
+        <Link href="/spec" className="btn btn-ghost">
           스펙 다시 입력
         </Link>
       </div>

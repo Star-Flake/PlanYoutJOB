@@ -35,14 +35,14 @@ export default function ReportPage() {
   if (!plan || !readiness) {
     return (
       <main className="card empty">
-        <p className="eyebrow">STEP 2 · 분석 리포트</p>
+        <p className="eyebrow">준비도 · 상세 근거</p>
         <p>
           아직 입력한 스펙이 없습니다.
           <br />
           목표 기업과 현재 스펙을 먼저 알려주세요.
         </p>
         <Link href="/" className="btn">
-          내 스펙 입력하러 가기 →
+          기업 고르러 가기 →
         </Link>
       </main>
     );
@@ -54,7 +54,7 @@ export default function ReportPage() {
 
   return (
     <main>
-      <p className="eyebrow">STEP 2 · 분석 리포트</p>
+      <p className="eyebrow">준비도 · 상세 근거</p>
       <h1 className="page-title">
         {company.name} {company.job}
       </h1>
@@ -254,7 +254,7 @@ export default function ReportPage() {
         <Link href="/planner" className="btn">
           이 결과로 계획표 만들기 →
         </Link>
-        <Link href="/" className="btn btn-ghost">
+        <Link href="/spec" className="btn btn-ghost">
           스펙 다시 입력
         </Link>
       </div>
