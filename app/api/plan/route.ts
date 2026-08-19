@@ -1,6 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { LIMITS, OPIC_ORDER, OpicGrade, Profile } from "../../lib/plan";
-import { buildPromptInput, generatePlan, readConfig } from "../../lib/ai";
+import {
+  applyVerification,
+  buildPromptInput,
+  generatePlan,
+  readConfig,
+  researchCompany,
+  verifyPlan,
+} from "../../lib/ai";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -23,7 +30,8 @@ export const dynamic = "force-dynamic";
 
 const RATE_LIMIT = 6; // 분당
 const WINDOW_MS = 60_000;
-const TIMEOUT_MS = 45_000;
+// 리서치 → 계획 → 검증 3단계를 도므로 예전(단일 호출)보다 넉넉해야 합니다.
+const TIMEOUT_MS = 110_000;
 
 const hits = new Map<string, { count: number; resetAt: number }>();
 
@@ -128,17 +136,40 @@ export async function POST(req: NextRequest) {
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
 
   try {
-    const plan = await generatePlan(
+    const input = buildPromptInput(profile, todayIso);
+
+    // 1) 검색으로 실제 채용 정보를 모읍니다.
+    const research = await researchCompany(
       cfg,
-      buildPromptInput(profile, todayIso),
+      profile.companyName,
+      profile.jobTitle,
       controller.signal,
     );
 
-    if (plan.milestones.length === 0) {
+    // 2) 그 사실만 근거로 계획을 만듭니다.
+    const draft = await generatePlan(cfg, input, research, controller.signal);
+
+    if (draft.milestones.length === 0) {
       return NextResponse.json(
         { ok: false, reason: "empty-plan" },
         { status: 200 },
       );
+    }
+
+    // 3) 규칙 위반을 다시 훑고 걸러냅니다.
+    //    검증이 실패해도 계획 자체는 살립니다 — 검증은 보조 장치입니다.
+    let plan = draft;
+    try {
+      const issues = await verifyPlan(
+        cfg,
+        input,
+        research,
+        draft,
+        controller.signal,
+      );
+      plan = applyVerification(draft, issues);
+    } catch (err) {
+      console.error("[plan] 검증 단계 실패(계획은 유지):", err);
     }
 
     return NextResponse.json({ ok: true, plan });

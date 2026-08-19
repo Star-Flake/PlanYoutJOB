@@ -131,10 +131,57 @@ export default function PlannerPage() {
         goalDays={goalDays}
       />
 
+      {/* 지원 자격 자체가 안 되면 계획보다 이걸 먼저 봐야 합니다 */}
+      {!plan.eligibility.eligible && (
+        <div className="notice notice-block">
+          <p className="block-title">지원 자격을 먼저 확인하세요</p>
+          <p>{plan.eligibility.reason}</p>
+          <p className="block-sub">
+            아래 계획은 참고용입니다. 같은 기관의 다른 직급·전형을 알아보거나,
+            자격 조건을 다시 확인해 보세요.
+          </p>
+        </div>
+      )}
+
       <div className="notice estimate-notice">
         <strong>날짜와 채용 요건은 AI 추정치입니다.</strong>{" "}
         {CONFIDENCE_TEXT[plan.confidence]} 지원 전에 공식 공고로 확인하세요.
       </div>
+
+      {(plan.sources.length > 0 || plan.checked.length > 0) && (
+        <details className="verify">
+          <summary className="verify-head">
+            검색 근거 {plan.sources.length}건
+            {plan.checked.length > 0 && ` · 검증에서 제외 ${plan.checked.length}건`}
+          </summary>
+          <div className="verify-body">
+            {plan.checked.length > 0 && (
+              <div className="verify-section">
+                <p className="verify-label">규칙에 어긋나 제외한 항목</p>
+                <ul className="verify-list">
+                  {plan.checked.map((c, i) => (
+                    <li key={i}>{c}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {plan.sources.length > 0 && (
+              <div className="verify-section">
+                <p className="verify-label">참고한 검색 결과</p>
+                <ul className="verify-list">
+                  {plan.sources.map((s, i) => (
+                    <li key={i}>
+                      <a href={s.uri} target="_blank" rel="noopener noreferrer">
+                        {s.title}
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </div>
+        </details>
+      )}
 
       {stale && (
         <div className="notice notice-warn">

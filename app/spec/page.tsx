@@ -353,9 +353,9 @@ export default function SpecPage() {
           </button>
           <p className="sticky-cta-note">
             {busy
-              ? "20~40초 걸립니다. 창을 닫지 마세요."
+              ? "검색 → 계획 → 검증 3단계라 1분 정도 걸립니다."
               : ready
-                ? "AI가 채용 요건을 추정해 로드맵을 만듭니다"
+                ? "웹 검색으로 채용 정보를 확인한 뒤 로드맵을 만듭니다"
                 : "기업과 희망 직무는 필수입니다"}
           </p>
         </div>

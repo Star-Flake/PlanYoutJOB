@@ -143,7 +143,30 @@ export type Requirement = {
   reason: string;
 };
 
+/** 웹검색으로 확인한 근거 출처 */
+export type Source = {
+  title: string;
+  uri: string;
+};
+
+/**
+ * 지원 자격 자체가 되는지.
+ * 예: LH 6급은 고졸 전형이라 대학 재학생은 지원할 수 없습니다.
+ * 이런 경우 계획을 짜기 전에 먼저 알려야 합니다.
+ */
+export type Eligibility = {
+  eligible: boolean;
+  /** 자격이 안 되는 이유, 또는 확인이 필요한 조건 */
+  reason: string;
+};
+
 export type AiPlan = {
+  /** 웹검색 단계에서 정리한 채용 사실 (화면에 그대로 보여줍니다) */
+  research: string;
+  sources: Source[];
+  /** 검증 단계에서 걸러낸 항목 설명 */
+  checked: string[];
+  eligibility: Eligibility;
   company: {
     name: string;
     job: string;
