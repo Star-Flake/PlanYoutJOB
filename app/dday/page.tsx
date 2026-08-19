@@ -68,6 +68,7 @@ export default function DdayPage() {
 
   const events = useMemo<DdayEvent[]>(() => {
     if (!plan) return [];
+    // 관문 자체와, 관문 안의 원서 접수일을 각각 일정으로 펼칩니다.
     const list: DdayEvent[] = sortedMilestones(plan).map((m) => ({
       id: m.id,
       title: m.title,

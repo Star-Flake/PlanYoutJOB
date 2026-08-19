@@ -74,8 +74,31 @@ const RESPONSE_SCHEMA = {
           applyDate: { type: "STRING", description: "YYYY-MM-DD" },
           detail: { type: "STRING" },
           tip: { type: "STRING" },
+          scoreGain: { type: "NUMBER" },
+          steps: {
+            type: "ARRAY",
+            items: {
+              type: "OBJECT",
+              properties: {
+                title: { type: "STRING" },
+                detail: { type: "STRING" },
+                period: { type: "STRING" },
+              },
+              required: ["title", "detail", "period"],
+            },
+          },
         },
-        required: ["id", "title", "kind", "priority", "date", "detail", "tip"],
+        required: [
+          "id",
+          "title",
+          "kind",
+          "priority",
+          "date",
+          "detail",
+          "tip",
+          "scoreGain",
+          "steps",
+        ],
       },
     },
     summary: { type: "STRING" },
@@ -113,12 +136,21 @@ const SYSTEM = `당신은 한국 채용 시장을 잘 아는 취업 컨설턴트
 2. 날짜는 YYYY-MM-DD 형식으로, 오늘 이후의 실제 달력에 존재하는 날짜만 씁니다.
    한국의 통상적인 시험 주기(기사 자격증 연 3회, 토익 매월, 공채 상·하반기)를
    근거로 추정하고, 확실하지 않아도 가장 그럴듯한 날짜를 적으세요.
-3. milestones 는 6~12개. 목표 접수일 이전에 끝나도록 시간 순으로 배치하고,
-   준비 기간이 긴 것(기사 필기·실기)은 앞쪽에 둡니다.
-3-1. applyDate(원서 접수 시작일)는 **실제로 원서를 접수하는 시험**에만 넣습니다.
-   즉 kind 가 "어학" 또는 "자격증" 인 항목에만 해당합니다.
-   학습·프로젝트·서류·인적성 준비처럼 접수 절차가 없는 항목에는 넣지 마세요.
-   넣을 때는 반드시 그 항목의 date 보다 앞선 날짜여야 합니다.
+3. milestones 는 **큰 관문 3~6개**입니다. 잘게 쪼개지 마세요.
+   화면에는 이 관문 이름만 큼직하게 걸립니다. 그래서 title 은
+   "토익 900점", "컴활 1급 취득", "포트폴리오 완성" 처럼 결과가 드러나는
+   짧은 명사구여야 합니다. 12자 이내를 권장합니다.
+   "OPIc 집중 학습 시작" 같은 과정은 관문이 아니라 그 안의 steps 입니다.
+3-1. 각 관문의 steps 는 2~4개. 그 관문을 통과하기까지의 준비 과정을
+   시간 순으로 적습니다. period 에는 "9~10월", "시험 4주 전" 처럼
+   언제 하는지를 짧게 씁니다.
+3-2. scoreGain 은 그 관문을 완료했을 때 오르는 준비도 점수입니다.
+   모든 관문의 scoreGain 합계가 (requirements 의 projected 합 − earned 합)과
+   같아야 합니다.
+3-3. applyDate(원서 접수 시작일)는 **실제로 원서를 접수하는 시험**에만 넣습니다.
+   즉 kind 가 "어학" 또는 "자격증" 인 관문에만 해당합니다.
+   학습·프로젝트·서류처럼 접수 절차가 없는 항목에는 넣지 마세요.
+   넣을 때는 반드시 그 관문의 date 보다 앞선 날짜여야 합니다.
 4. requirements 의 weight 합계는 정확히 100 이어야 합니다.
    earned 는 지원자의 현재 값 기준, projected 는 계획을 완주했을 때의 값입니다.
    각각 0 이상 weight 이하입니다. 학점은 계획 완주로 바꿀 수 없으므로
@@ -410,6 +442,17 @@ function normalize(raw: unknown, input: PromptInput): AiPlan {
           ? (m.applyDate as string)
           : undefined;
 
+      const steps = (Array.isArray(m.steps) ? m.steps : [])
+        .map((raw) => {
+          const s = (raw ?? {}) as Record<string, unknown>;
+          return {
+            title: str(s.title),
+            detail: str(s.detail),
+            period: str(s.period),
+          };
+        })
+        .filter((s) => s.title !== "");
+
       return {
         id,
         title: str(m.title, "제목 없음"),
@@ -419,6 +462,8 @@ function normalize(raw: unknown, input: PromptInput): AiPlan {
         applyDate,
         detail: str(m.detail),
         tip: str(m.tip),
+        scoreGain: Math.max(0, num(m.scoreGain)),
+        steps,
       };
     })
     .filter((m): m is Milestone => m !== null);
@@ -459,6 +504,29 @@ function normalize(raw: unknown, input: PromptInput): AiPlan {
     }));
   }
 
+  /*
+   * 관문을 전부 완료하면 정확히 "계획 완주 시 점수" 가 되어야 합니다.
+   * 모델이 scoreGain 을 대충 주는 경우가 있어 비율을 유지한 채 맞춥니다.
+   */
+  const earnedSum = requirements.reduce((s, r) => s + r.earned, 0);
+  const projectedSum = requirements.reduce((s, r) => s + r.projected, 0);
+  const room = Math.max(0, projectedSum - earnedSum);
+  const gainSum = milestones.reduce((s, m) => s + m.scoreGain, 0);
+
+  const scaled: Milestone[] =
+    milestones.length === 0
+      ? milestones
+      : gainSum > 0
+        ? milestones.map((m) => ({
+            ...m,
+            scoreGain: (m.scoreGain / gainSum) * room,
+          }))
+        : // 모델이 전부 0 으로 준 경우 균등 배분
+          milestones.map((m) => ({
+            ...m,
+            scoreGain: room / milestones.length,
+          }));
+
   const confidence =
     o.confidence === "high" || o.confidence === "low"
       ? (o.confidence as AiPlan["confidence"])
@@ -467,7 +535,7 @@ function normalize(raw: unknown, input: PromptInput): AiPlan {
   return {
     company,
     requirements,
-    milestones,
+    milestones: scaled,
     summary: str(o.summary),
     risk: str(o.risk),
     resumeAngle: str(o.resumeAngle),

@@ -95,17 +95,36 @@ export type MilestoneKind =
   | "경험"
   | "기타";
 
+/** 관문 안에 들어가는 준비 과정 한 줄 */
+export type Step = {
+  title: string;
+  detail: string;
+  /** 예: "9~10월", "시험 2주 전" */
+  period: string;
+};
+
+/**
+ * 큰 관문 하나.
+ * 로드맵에는 이것만 큼직하게 보이고, 눌러야 안의 일정·준비 과정이 펼쳐집니다.
+ */
 export type Milestone = {
   id: string;
+  /** 예: "토익 900점", "컴활 1급" */
   title: string;
   kind: MilestoneKind;
   priority: "필수" | "권장";
-  /** AI 추정 시험일/마감일 */
+  /** 이 관문을 끝내는 날 (AI 추정) */
   date: string;
-  /** AI 추정 접수 시작일 */
+  /** 원서 접수 시작일 — 시험이 있는 관문만 (AI 추정) */
   applyDate?: string;
+  /** 한 줄 요약 */
   detail: string;
+  /** 왜 이게 필요한지 */
   tip: string;
+  /** 완료 시 오르는 준비도 점수 */
+  scoreGain: number;
+  /** 이 관문을 통과하기 위한 준비 과정 */
+  steps: Step[];
 };
 
 export type Requirement = {
@@ -178,12 +197,25 @@ export function signatureOf(p: Profile): string {
   ].join("::");
 }
 
+/** 아무것도 완료하지 않은 지금 점수 */
 export function totalScore(plan: AiPlan): number {
   return Math.round(plan.requirements.reduce((s, r) => s + r.earned, 0));
 }
 
 export function projectedScore(plan: AiPlan): number {
   return Math.round(plan.requirements.reduce((s, r) => s + r.projected, 0));
+}
+
+/**
+ * 통과한 관문을 반영한 실시간 점수.
+ * 체크할 때마다 그 관문의 scoreGain 만큼 올라갑니다.
+ */
+export function liveScore(plan: AiPlan, doneIds: string[]): number {
+  const base = plan.requirements.reduce((s, r) => s + r.earned, 0);
+  const gained = plan.milestones
+    .filter((m) => doneIds.includes(m.id))
+    .reduce((s, m) => s + m.scoreGain, 0);
+  return Math.round(Math.min(100, base + gained));
 }
 
 export function scoreTone(score: number): "low" | "mid" | "high" {
