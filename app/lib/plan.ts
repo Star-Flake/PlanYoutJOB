@@ -117,6 +117,8 @@ export type Milestone = {
   date: string;
   /** 원서 접수 시작일 — 시험이 있는 관문만 (AI 추정) */
   applyDate?: string;
+  /** AI 가 제안한 접수처 주소. 코드에 등록된 공식 사이트가 있으면 그쪽이 우선입니다. */
+  applyUrl?: string;
   /** 한 줄 요약 */
   detail: string;
   /** 왜 이게 필요한지 */
@@ -176,6 +178,8 @@ export type AiPlan = {
     applyEnd: string;
     aptitudeTest: string;
     note: string;
+    /** 채용 공고 페이지 (AI 제안, 검증 후 사용) */
+    careerUrl?: string;
   };
   requirements: Requirement[];
   milestones: Milestone[];

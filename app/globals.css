@@ -2526,3 +2526,50 @@ body {
 .verify-list a:hover {
   border-bottom-color: var(--gold-deep);
 }
+
+/* ── 접수처 링크 ────────────────────────── */
+
+.apply-link-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 14px;
+}
+
+.apply-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  padding: 9px 18px;
+  border: 1px solid var(--gold-deep);
+  border-radius: var(--r-pill);
+  background: var(--gold-deep);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -0.224px;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background 0.15s ease-out, transform 0.15s var(--ease);
+}
+
+.apply-link:hover {
+  background: var(--gold-dark);
+  border-color: var(--gold-dark);
+}
+
+.apply-link:active {
+  transform: scale(0.95);
+}
+
+.apply-link-note {
+  font-size: 12px;
+  letter-spacing: -0.12px;
+  color: var(--muted-light);
+}
+
+/* 목적지 노드 안에서는 한 칸 띄웁니다 */
+.route-goal .apply-link-row {
+  margin-top: 12px;
+}

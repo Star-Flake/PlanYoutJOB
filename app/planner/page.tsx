@@ -19,6 +19,7 @@ import {
   totalScore,
 } from "../lib/plan";
 import { loadDone, loadPlan, loadProfile, saveDone } from "../lib/storage";
+import { LINK_HINT, resolveApplyLink } from "../lib/examSites";
 
 /**
  * STEP 3 — 로드맵.
@@ -246,6 +247,26 @@ export default function PlannerPage() {
               : "접수일 추정 불가"}
             {goalDays !== null ? ` · D-${goalDays}` : ""}
           </div>
+          <div className="apply-link-row">
+            <a
+              className="apply-link"
+              href={
+                plan.company.careerUrl ??
+                `https://www.google.com/search?q=${encodeURIComponent(
+                  `${plan.company.name} 채용`,
+                )}`
+              }
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              채용 공고 보러 가기 →
+            </a>
+            <span className="apply-link-note">
+              {plan.company.careerUrl
+                ? "AI가 찾은 주소 — 열기 전에 확인하세요"
+                : "채용 페이지를 검색합니다"}
+            </span>
+          </div>
         </div>
       </div>
 
@@ -424,6 +445,9 @@ function Gate({
 }) {
   const m = milestone;
   const days = daysUntil(m.date);
+  const isExam = m.kind === "어학" || m.kind === "자격증";
+  // 코드에 등록된 공식 접수처 > 검증 통과한 AI 주소 > 검색 링크
+  const link = isExam ? resolveApplyLink(m.title, m.applyUrl) : null;
 
   return (
     <div
@@ -493,12 +517,29 @@ function Gate({
                   </li>
                 )}
                 <li>
-                  <span>{m.kind === "어학" || m.kind === "자격증" ? "시험일" : "완료 목표"}</span>
+                  <span>{isExam ? "시험일" : "완료 목표"}</span>
                   <strong>
                     {formatDate(m.date)} (D-{days})
                   </strong>
                 </li>
               </ul>
+
+              {/* 시험 관문에만 접수처 링크를 답니다 */}
+              {isExam && link && (
+                <div className="apply-link-row">
+                  <a
+                    className="apply-link"
+                    href={link.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    {link.kind === "검색" ? "접수처 찾기" : "원서 접수하러 가기"} →
+                  </a>
+                  <span className="apply-link-note">
+                    {link.label} · {LINK_HINT[link.kind]}
+                  </span>
+                </div>
+              )}
             </div>
           )}
 

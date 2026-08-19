@@ -1,5 +1,6 @@
 import type { AiPlan, Milestone, Profile, Requirement, Source } from "./plan";
 import { isValidDate } from "./dates";
+import { isSafeUrl } from "./examSites";
 
 /**
  * Vertex AI (Gemini) 연동 — 3단 파이프라인.
@@ -283,6 +284,7 @@ const PLAN_SCHEMA = {
         applyEnd: { type: "STRING", description: "YYYY-MM-DD" },
         aptitudeTest: { type: "STRING" },
         note: { type: "STRING" },
+        careerUrl: { type: "STRING", description: "채용 페이지 https 주소" },
       },
       required: ["name", "job", "season", "applyStart", "applyEnd", "note"],
     },
@@ -326,6 +328,7 @@ const PLAN_SCHEMA = {
           priority: { type: "STRING", enum: ["필수", "권장"] },
           date: { type: "STRING", description: "YYYY-MM-DD" },
           applyDate: { type: "STRING", description: "YYYY-MM-DD" },
+          applyUrl: { type: "STRING", description: "원서 접수처 https 주소" },
           detail: { type: "STRING" },
           tip: { type: "STRING" },
           scoreGain: { type: "NUMBER" },
@@ -432,6 +435,10 @@ R6. **지원 자격부터 판정하세요.** 학력·전공·나이·경력 제�
 5. 각 관문의 steps 는 2~4개, period 에 "9~10월" 처럼 시기를 짧게.
 6. applyDate 는 실제 원서 접수가 있는 시험(kind 가 어학/자격증)에만,
    그 관문의 date 보다 앞선 날짜로.
+6-1. applyUrl 에는 그 시험의 **원서 접수 페이지 주소**를 적습니다.
+   반드시 https 로 시작하는 실제 접수처 도메인만 쓰고, 확실하지 않으면
+   빈 문자열로 두세요. 없는 주소를 지어내면 사용자를 엉뚱한 곳으로 보냅니다.
+   company.careerUrl 에도 같은 기준으로 그 기관의 채용 페이지를 적습니다.
 7. requirements 의 weight 합계는 정확히 100. earned 는 현재 값,
    projected 는 계획 완주 시 값이며 0 이상 weight 이하입니다.
    학점은 계획으로 바꿀 수 없으니 earned 와 projected 를 같게 두세요.
@@ -762,6 +769,7 @@ function normalize(
     applyEnd: isValidDate(c.applyEnd) ? (c.applyEnd as string) : "",
     aptitudeTest: str(c.aptitudeTest),
     note: str(c.note),
+    careerUrl: isSafeUrl(c.careerUrl) ? (c.careerUrl as string) : undefined,
   };
 
   const owned = input.certs.map((c2) => normalizeName(c2));
@@ -821,6 +829,8 @@ function normalize(
         priority: m.priority === "권장" ? "권장" : "필수",
         date: m.date as string,
         applyDate,
+        // 검증을 통과한 주소만 넘깁니다 (화면에서 공식 사이트와 대조합니다).
+        applyUrl: isSafeUrl(m.applyUrl) ? m.applyUrl : undefined,
         detail: str(m.detail),
         tip: str(m.tip),
         scoreGain: Math.max(0, num(m.scoreGain)),
