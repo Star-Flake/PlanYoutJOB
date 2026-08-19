@@ -2,67 +2,46 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { getCert } from "../lib/data";
+import { daysUntil, formatDate, monthKey, monthLabel } from "../lib/dates";
 import {
-  CustomTask,
-  Plan,
+  AiPlan,
+  CONFIDENCE_TEXT,
   Profile,
-  Task,
-  applyEdits,
-  buildPlan,
-  daysUntil,
-  formatDate,
-  monthKey,
-  monthLabel,
-} from "../lib/planner";
-import {
-  loadCustomTasks,
-  loadDone,
-  loadHidden,
-  loadProfile,
-  saveCustomTasks,
-  saveDone,
-  saveHidden,
-  saveProfile,
-} from "../lib/storage";
-import { scoreReadiness } from "../lib/score";
-import { reasonText, useInsight } from "../lib/useInsight";
+  StoredPlan,
+  daysToGoal,
+  isTooLate,
+  signatureOf,
+  sortedMilestones,
+  totalScore,
+} from "../lib/plan";
+import { loadDone, loadPlan, loadProfile, saveDone } from "../lib/storage";
 
 /**
  * STEP 3 — 로드맵.
- *
- * 시험 일정을 표로 나열하면 "언제 뭘 해야 하는지"가 눈에 안 들어옵니다.
- * 목적지(채용 접수일)를 끝에 두고, 자격증·어학 시험을 그리로 가는
- * 경유지로 세워서 경로 하나로 읽히게 합니다.
+ * 목적지(채용 접수)를 끝에 두고, AI 가 추정한 일정을 경유지로 세웁니다.
  */
 export default function PlannerPage() {
   const [profile, setProfile] = useState<Profile | null>(null);
+  const [stored, setStored] = useState<StoredPlan | null>(null);
   const [done, setDone] = useState<string[]>([]);
-  const [customs, setCustoms] = useState<CustomTask[]>([]);
-  const [hidden, setHidden] = useState<string[]>([]);
   const [mounted, setMounted] = useState(false);
-
-  const [adding, setAdding] = useState(false);
-  const [draftTitle, setDraftTitle] = useState("");
-  const [draftDate, setDraftDate] = useState("");
 
   useEffect(() => {
     setProfile(loadProfile());
+    setStored(loadPlan());
     setDone(loadDone());
-    setCustoms(loadCustomTasks());
-    setHidden(loadHidden());
     setMounted(true);
   }, []);
 
-  // 날짜 계산이 들어가므로 브라우저에서 마운트된 뒤에만 만든다.
-  const plan = useMemo<Plan | null>(() => {
-    if (!mounted || !profile) return null;
-    const base = buildPlan(profile);
-    return base ? applyEdits(base, customs, hidden) : null;
-  }, [mounted, profile, customs, hidden]);
+  const plan: AiPlan | null = stored?.plan ?? null;
 
-  // AI 조언. 실패해도 아래 로드맵은 그대로 동작합니다.
-  const insight = useInsight(profile);
+  const stops = useMemo(() => (plan ? sortedMilestones(plan) : []), [plan]);
+
+  /** 입력을 바꾼 뒤 다시 만들지 않았다면 알려줍니다 */
+  const stale =
+    mounted && profile && stored
+      ? signatureOf(profile) !== stored.signature
+      : false;
 
   function toggle(id: string) {
     setDone((prev) => {
@@ -74,48 +53,6 @@ export default function PlannerPage() {
     });
   }
 
-  function switchSeason(hiringId: string) {
-    if (!profile) return;
-    const next = { ...profile, hiringId };
-    setProfile(next);
-    saveProfile(next);
-  }
-
-  function addTask() {
-    const title = draftTitle.trim();
-    if (!title) return;
-    const task: CustomTask = {
-      id: `custom:${Date.now()}`,
-      title,
-      detail: "직접 추가한 경유지",
-      dueDate: draftDate || undefined,
-    };
-    const next = [...customs, task];
-    setCustoms(next);
-    saveCustomTasks(next);
-    setDraftTitle("");
-    setDraftDate("");
-    setAdding(false);
-  }
-
-  /** 직접 추가한 과제는 완전히 지우고, 자동 생성 과제는 감춘다 */
-  function removeTask(task: Task) {
-    if (task.custom) {
-      const next = customs.filter((c) => c.id !== task.id);
-      setCustoms(next);
-      saveCustomTasks(next);
-      return;
-    }
-    const next = [...hidden, task.id];
-    setHidden(next);
-    saveHidden(next);
-  }
-
-  function restoreHidden() {
-    setHidden([]);
-    saveHidden([]);
-  }
-
   if (!mounted) {
     return <p className="page-sub">플래너를 불러오는 중…</p>;
   }
@@ -125,47 +62,23 @@ export default function PlannerPage() {
       <main className="card empty">
         <p className="eyebrow">STEP 3 · 나만의 플래너</p>
         <p>
-          아직 입력한 스펙이 없습니다.
+          아직 만들어진 계획이 없습니다.
           <br />
-          목표 기업과 현재 스펙을 먼저 알려주세요.
+          목표 기업과 스펙을 먼저 알려주세요.
         </p>
         <Link href="/" className="btn">
-          기업 고르러 가기 →
+          시작하기 →
         </Link>
       </main>
     );
   }
 
-  const stops = [...plan.tasks].sort((a, b) =>
-    (a.dueDate ?? "").localeCompare(b.dueDate ?? ""),
-  );
-  const allTasks = [...plan.ongoing, ...stops];
-  const doneCount = allTasks.filter((t) => done.includes(t.id)).length;
+  const doneCount = stops.filter((s) => done.includes(s.id)).length;
   const progress =
-    allTasks.length === 0 ? 0 : Math.round((doneCount / allTasks.length) * 100);
-
-  // 리포트 화면과 같은 산식을 씁니다 (app/lib/score.ts).
-  const readiness = profile
-    ? scoreReadiness(profile, plan.company, plan)
-    : null;
-
-  const laterSeason = plan.company.hiring.find(
-    (h) => daysUntil(h.applyStart) > plan.daysLeft,
-  );
-
-  // 경유지 id → AI 한 줄 조언
-  const tips =
-    insight.status === "ready"
-      ? new Map(insight.insight.taskTips.map((t) => [t.taskId, t.tip]))
-      : null;
-  const tipFor = (id: string) => tips?.get(id) ?? "";
-
-  const ownedNames = [
-    ...(profile?.ownedCerts ?? [])
-      .map((id) => getCert(id)?.name)
-      .filter((n): n is string => Boolean(n)),
-    ...(profile?.customCerts ?? []),
-  ];
+    stops.length === 0 ? 0 : Math.round((doneCount / stops.length) * 100);
+  const goalDays = daysToGoal(plan);
+  const score = totalScore(plan);
+  const lateCount = stops.filter((s) => isTooLate(plan, s)).length;
 
   return (
     <main>
@@ -178,32 +91,47 @@ export default function PlannerPage() {
       <p className="eyebrow">STEP 3 · 나만의 플래너</p>
       <h1 className="page-title">
         {profile?.nickname ? `${profile.nickname}님의 ` : ""}
-        {plan.company.name} {plan.hiring.season} 로드맵
+        {plan.company.name} 로드맵
       </h1>
       <p className="page-sub">
-        {plan.company.job} · {profile?.major} {profile?.year} 기준 · 목적지까지
+        {plan.company.job}
+        {plan.company.season ? ` · ${plan.company.season}` : ""} · 목적지까지
         경유지 {stops.length}곳
       </p>
 
-      {ownedNames.length > 0 && (
-        <div className="owned-strip">
-          <span className="owned-label">보유</span>
-          {ownedNames.map((name) => (
-            <span key={name} className="badge badge-gold">
-              {name}
-            </span>
-          ))}
+      {/* 추정치 고지 — 화면을 여는 순간 보이게 */}
+      <div className="notice estimate-notice">
+        <strong>이 계획의 날짜와 채용 요건은 AI 추정치입니다.</strong>
+        <br />
+        {CONFIDENCE_TEXT[plan.confidence]}
+        {plan.confidenceNote ? ` — ${plan.confidenceNote}` : ""}
+        <br />
+        지원 전에 <strong>{plan.company.name} 채용 페이지와 각 시험 시행처
+        공고</strong>로 실제 일정을 확인하세요.
+      </div>
+
+      {stale && (
+        <div className="notice notice-warn">
+          <strong>입력을 바꾸셨네요.</strong> 지금 보이는 계획은 이전 입력으로
+          만든 것입니다.
+          <div style={{ marginTop: 12 }}>
+            <Link href="/spec" className="btn btn-ghost btn-sm">
+              새로 만들기 →
+            </Link>
+          </div>
         </div>
       )}
 
       <div className="card">
         <div className="stat-row">
           <div className="stat">
-            <div className="stat-num stat-num-gold">D-{plan.daysLeft}</div>
-            <div className="stat-label">서류 접수 시작까지</div>
+            <div className="stat-num stat-num-gold">
+              {goalDays === null ? "—" : `D-${goalDays}`}
+            </div>
+            <div className="stat-label">접수 시작까지 (추정)</div>
           </div>
           <div className="stat">
-            <div className="stat-num">{readiness?.total ?? 0}점</div>
+            <div className="stat-num">{score}점</div>
             <div className="stat-label">
               준비도 ·{" "}
               <Link href="/report" className="stat-link">
@@ -214,7 +142,7 @@ export default function PlannerPage() {
           <div className="stat">
             <div className="stat-num">
               {doneCount}
-              <span className="stat-sub">/{allTasks.length}</span>
+              <span className="stat-sub">/{stops.length}</span>
             </div>
             <div className="stat-label">지나온 경유지</div>
           </div>
@@ -241,50 +169,25 @@ export default function PlannerPage() {
         </div>
       </div>
 
-      {/* ── AI 조언 ────────────────────────────── */}
-      {insight.status === "loading" && (
-        <div className="card ai-card">
-          <p className="ai-loading">AI가 이 로드맵을 읽는 중…</p>
-        </div>
-      )}
-
-      {insight.status === "ready" && (
+      {plan.summary && (
         <div className="card ai-card">
           <div className="card-head">
             <h2 className="section-title">AI 코치</h2>
-            <span className="card-note">Gemini · 날짜는 계산값 그대로</span>
+            <span className="card-note">Gemini</span>
           </div>
-
-          {insight.insight.summary && (
-            <p className="ai-summary">{insight.insight.summary}</p>
-          )}
-
-          {insight.insight.priorities.length > 0 && (
-            <ol className="ai-priorities">
-              {insight.insight.priorities.map((p, i) => (
-                <li key={p.title + i} className="ai-priority">
-                  <span className="ai-priority-num">{i + 1}</span>
-                  <div>
-                    <div className="ai-priority-title">{p.title}</div>
-                    <p className="ai-priority-why">{p.why}</p>
-                  </div>
-                </li>
-              ))}
-            </ol>
-          )}
-
-          {(insight.insight.risk || insight.insight.resumeAngle) && (
+          <p className="ai-summary">{plan.summary}</p>
+          {(plan.risk || plan.resumeAngle) && (
             <div className="ai-notes">
-              {insight.insight.risk && (
+              {plan.risk && (
                 <div className="ai-note">
                   <span className="ai-note-label">가장 큰 위험</span>
-                  <p>{insight.insight.risk}</p>
+                  <p>{plan.risk}</p>
                 </div>
               )}
-              {insight.insight.resumeAngle && (
+              {plan.resumeAngle && (
                 <div className="ai-note">
                   <span className="ai-note-label">자소서 방향</span>
-                  <p>{insight.insight.resumeAngle}</p>
+                  <p>{plan.resumeAngle}</p>
                 </div>
               )}
             </div>
@@ -292,30 +195,12 @@ export default function PlannerPage() {
         </div>
       )}
 
-      {insight.status === "off" && insight.reason !== "not-configured" && (
-        <p className="ai-off">{reasonText(insight.reason)} · 아래 계획은 그대로 사용할 수 있습니다</p>
-      )}
-
-      {plan.lateCount > 0 && (
+      {lateCount > 0 && (
         <div className="notice notice-warn">
-          <strong>
-            이번 시즌 안에 못 닿는 경유지가 {plan.lateCount}곳 있습니다.
-          </strong>
+          <strong>접수일 이후로 잡힌 일정이 {lateCount}곳 있습니다.</strong>
           <br />
-          아래 &lsquo;시즌 초과&rsquo; 표시된 일정은 시험일이{" "}
-          {plan.hiring.season} 접수 시작({formatDate(plan.hiring.applyStart)})
-          이후라서 이번 지원서에는 넣을 수 없습니다.
-          {laterSeason && (
-            <div style={{ marginTop: 14 }}>
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm"
-                onClick={() => switchSeason(laterSeason.id)}
-              >
-                {laterSeason.season} 목표로 다시 계산하기
-              </button>
-            </div>
-          )}
+          아래 &lsquo;시즌 초과&rsquo; 표시된 항목은 이번 지원서에 넣을 수
+          없습니다. 목표 시기를 한 텀 뒤로 잡는 것도 검토하세요.
         </div>
       )}
 
@@ -327,7 +212,6 @@ export default function PlannerPage() {
         </div>
 
         <div className="road">
-          {/* 출발점 */}
           <div className="road-stop road-start">
             <span className="road-dot" aria-hidden>
               ●
@@ -335,27 +219,29 @@ export default function PlannerPage() {
             <div className="road-when">지금</div>
             <div className="road-title">여기서 출발합니다</div>
             <div className="road-meta">
-              {profile?.major} {profile?.year} · 학점{" "}
-              {profile?.gpa ? profile.gpa.toFixed(2) : "미입력"} · TOEIC{" "}
-              {profile?.toeic || "미보유"}
+              {[
+                profile?.major,
+                profile?.year,
+                profile?.gpa ? `학점 ${profile.gpa.toFixed(2)}` : null,
+                profile?.toeic ? `TOEIC ${profile.toeic}` : null,
+                profile?.opic !== "없음" ? `OPIc ${profile?.opic}` : null,
+              ]
+                .filter(Boolean)
+                .join(" · ") || "입력한 스펙 없음"}
             </div>
           </div>
 
-          {/* 경유지 */}
-          {stops.map((task, i) => {
-            const isDone = done.includes(task.id);
+          {stops.map((m, i) => {
+            const isDone = done.includes(m.id);
             const prev = stops[i - 1];
             const showMonth =
-              task.dueDate &&
-              (!prev?.dueDate ||
-                monthKey(prev.dueDate) !== monthKey(task.dueDate));
+              !prev || monthKey(prev.date) !== monthKey(m.date);
+            const late = isTooLate(plan, m);
 
             return (
-              <div key={task.id}>
-                {showMonth && task.dueDate && (
-                  <div className="road-gap">
-                    {monthLabel(monthKey(task.dueDate))}
-                  </div>
+              <div key={m.id}>
+                {showMonth && (
+                  <div className="road-gap">{monthLabel(monthKey(m.date))}</div>
                 )}
 
                 <div className={isDone ? "road-stop done" : "road-stop"}>
@@ -363,186 +249,86 @@ export default function PlannerPage() {
                     type="button"
                     className={isDone ? "road-dot on" : "road-dot"}
                     aria-pressed={isDone}
-                    aria-label={`${task.title} 통과 표시`}
-                    onClick={() => toggle(task.id)}
+                    aria-label={`${m.title} 통과 표시`}
+                    onClick={() => toggle(m.id)}
                   >
                     {isDone ? "✓" : i + 1}
                   </button>
 
-                  <div className="road-when">
-                    {task.dueDate ? `D-${daysUntil(task.dueDate)}` : "상시"}
-                  </div>
+                  <div className="road-when">D-{daysUntil(m.date)}</div>
 
                   <div className="road-title">
-                    {task.title}
-                    <span className="badge">{task.kind}</span>
-                    {task.priority === "필수" && (
+                    {m.title}
+                    <span className="badge">{m.kind}</span>
+                    {m.priority === "필수" && (
                       <span className="badge badge-gold">필수</span>
                     )}
-                    {task.tooLate && (
-                      <span className="badge badge-late">시즌 초과</span>
-                    )}
+                    {late && <span className="badge badge-late">시즌 초과</span>}
                   </div>
 
                   <div className="road-meta">
-                    {task.dueDate && `${formatDate(task.dueDate)} · `}
-                    {task.detail}
+                    {formatDate(m.date)} 예상
+                    {m.detail ? ` · ${m.detail}` : ""}
                   </div>
 
-                  {task.applyStart && (
+                  {m.applyDate && (
                     <div className="road-apply">
-                      원서 접수 {formatDate(task.applyStart)} 시작 (D-
-                      {daysUntil(task.applyStart)})
+                      접수 시작 {formatDate(m.applyDate)} 예상 (D-
+                      {daysUntil(m.applyDate)})
                     </div>
                   )}
 
-                  {tipFor(task.id) && (
-                    <p className="road-tip">{tipFor(task.id)}</p>
-                  )}
-
-                  <div className="road-actions">
-                    <button
-                      type="button"
-                      className="icon-btn"
-                      aria-label={`${task.title} 경로에서 빼기`}
-                      onClick={() => removeTask(task)}
-                    >
-                      ×
-                    </button>
-                  </div>
+                  {m.tip && <p className="road-tip">{m.tip}</p>}
                 </div>
               </div>
             );
           })}
 
-          {/* 목적지 */}
           <div className="road-goal">
             <span className="road-goal-flag">목적지 · 채용</span>
             <div className="road-goal-title">
-              {plan.company.name} {plan.hiring.season} 서류 접수
+              {plan.company.name}
+              {plan.company.season ? ` ${plan.company.season}` : ""} 서류 접수
             </div>
-            <div className="road-goal-dday">D-{plan.daysLeft}</div>
+            <div className="road-goal-dday">
+              {goalDays === null ? "날짜 미정" : `D-${goalDays}`}
+            </div>
             <div className="road-goal-meta">
-              {formatDate(plan.hiring.applyStart)} 접수 시작 ·{" "}
-              {formatDate(plan.hiring.applyEnd)} 마감
-              <br />
-              전형 {plan.company.aptitudeTest} · {plan.company.job}
+              {plan.company.applyStart
+                ? `${formatDate(plan.company.applyStart)} 접수 시작 예상`
+                : "접수일 추정 불가"}
+              {plan.company.applyEnd
+                ? ` · ${formatDate(plan.company.applyEnd)} 마감 예상`
+                : ""}
+              {plan.company.aptitudeTest && (
+                <>
+                  <br />
+                  전형 {plan.company.aptitudeTest}
+                </>
+              )}
+              {plan.company.note && (
+                <>
+                  <br />
+                  {plan.company.note}
+                </>
+              )}
             </div>
           </div>
         </div>
-
-        <div className="btn-row" style={{ marginTop: 24 }}>
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm"
-            onClick={() => setAdding((v) => !v)}
-          >
-            {adding ? "닫기" : "경유지 직접 추가"}
-          </button>
-          {hidden.length > 0 && (
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm"
-              onClick={restoreHidden}
-            >
-              뺀 경유지 {hidden.length}곳 되돌리기
-            </button>
-          )}
-        </div>
-
-        {adding && (
-          <div className="add-panel">
-            <div className="add-grid">
-              <label className="field" style={{ marginBottom: 0 }}>
-                <span className="field-label">경유지 이름</span>
-                <input
-                  type="text"
-                  value={draftTitle}
-                  placeholder="예: 자소서 첨삭 받기"
-                  maxLength={40}
-                  onChange={(e) => setDraftTitle(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") {
-                      e.preventDefault();
-                      addTask();
-                    }
-                  }}
-                />
-              </label>
-              <label className="field" style={{ marginBottom: 0 }}>
-                <span className="field-label">
-                  날짜<span className="field-hint">비우면 상시</span>
-                </span>
-                <input
-                  type="date"
-                  value={draftDate}
-                  onChange={(e) => setDraftDate(e.target.value)}
-                />
-              </label>
-            </div>
-            <div className="btn-row" style={{ marginTop: 16 }}>
-              <button
-                type="button"
-                className="btn btn-sm"
-                onClick={addTask}
-                disabled={draftTitle.trim() === ""}
-              >
-                추가
-              </button>
-            </div>
-          </div>
-        )}
       </div>
-
-      {/* ── 상시 과제 ──────────────────────────── */}
-      {plan.ongoing.length > 0 && (
-        <div className="card">
-          <div className="card-head">
-            <h2 className="section-title">경로와 상관없이 계속</h2>
-            <span className="card-note">날짜가 없는 과제</span>
-          </div>
-
-          {plan.ongoing.map((task) => {
-            const isDone = done.includes(task.id);
-            return (
-              <div
-                key={task.id}
-                className={isDone ? "always-item done" : "always-item"}
-              >
-                <button
-                  type="button"
-                  className={isDone ? "check-box on" : "check-box"}
-                  aria-pressed={isDone}
-                  aria-label={`${task.title} 완료 표시`}
-                  onClick={() => toggle(task.id)}
-                >
-                  ✓
-                </button>
-                <div className="check-body">
-                  <div className="check-title">
-                    {task.title}
-                    <span className="badge">{task.kind}</span>
-                  </div>
-                  <p className="check-detail">{task.detail}</p>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      )}
 
       <div className="btn-row" style={{ marginTop: 24 }}>
         <Link href="/dday" className="btn">
           D-day로 보기 →
         </Link>
         <Link href="/spec" className="btn btn-ghost">
-          스펙 다시 입력
+          스펙 고쳐서 다시 만들기
         </Link>
       </div>
 
       <p className="footnote">
-        ※ 일정은 프로토타입용 예시 데이터입니다. 실제 접수일은 각 기업 채용
-        페이지와 큐넷 공고로 반드시 확인하세요.
+        ※ 이 계획은 AI가 만든 <strong>추정</strong>입니다. 공식 채용 공고가
+        아닙니다. 접수일과 시험일은 반드시 각 기업·시행처 공고로 확인하세요.
       </p>
     </main>
   );

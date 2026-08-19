@@ -2081,3 +2081,69 @@ body {
     gap: 16px;
   }
 }
+
+/* ── 추정치 고지 ────────────────────────── */
+
+.estimate-notice {
+  border-color: var(--warn-edge);
+  background: var(--warn-soft);
+}
+
+.estimate-notice strong {
+  color: var(--warn);
+}
+
+/* ── 첫 화면 CTA ────────────────────────── */
+
+.land-cta {
+  width: 100%;
+  margin-top: 14px;
+}
+
+/* ── 자격증 입력 행 ─────────────────────── */
+
+.cert-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.cert-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.cert-num {
+  flex-shrink: 0;
+  width: 24px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted-light);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.cert-row input {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  padding: 11px 16px;
+  font-family: var(--sans);
+  font-size: 17px;
+  letter-spacing: -0.374px;
+  color: var(--ink);
+  background: var(--canvas);
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-md);
+}
+
+.cert-row input:focus {
+  outline: none;
+  border-color: var(--gold);
+  box-shadow: 0 0 0 3px var(--gold-soft);
+}
+
+.cert-row input::placeholder {
+  color: var(--muted-light);
+}

@@ -1,93 +1,49 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { COMPANIES, getCert } from "./lib/data";
-import { EMPTY_PROFILE, recommendHiringWindow } from "./lib/planner";
-import { loadProfile, saveProfile } from "./lib/storage";
+import { EMPTY_PROFILE, LIMITS } from "./lib/plan";
+import { clearPlan, loadProfile, saveProfile } from "./lib/storage";
 
 /**
  * STEP 1 — 빈 화면에 검색창 하나.
- *
- * 첫 화면에서 목록을 늘어놓으면 고르기 전에 지칩니다.
- * 검색창을 누르면 그때 목록이 열리고, 타이핑하면 좁혀집니다.
+ * 목록에서 고르는 게 아니라 가고 싶은 기업을 직접 적습니다.
  */
 export default function LandingPage() {
   const router = useRouter();
   const inputRef = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
-  const [open, setOpen] = useState(false);
-  const [cursor, setCursor] = useState(0);
-
-  const results = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return COMPANIES;
-    // 기업명 · 직무 · 관련 전공까지 걸리게 한다 ("기계" 로도 현대차가 나오도록)
-    return COMPANIES.filter((c) =>
-      [c.name, c.job, ...c.majors].join(" ").toLowerCase().includes(q),
-    );
-  }, [query]);
+  const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
-    setCursor(0);
-  }, [query]);
+    const saved = loadProfile();
+    if (saved?.companyName) setQuery(saved.companyName);
+    setMounted(true);
+  }, []);
 
-  function choose(id: string) {
-    const company = COMPANIES.find((c) => c.id === id);
-    if (!company) return;
+  function submit(e: React.FormEvent) {
+    e.preventDefault();
+    const name = query.trim();
+    if (!name) return;
+
     const saved = loadProfile() ?? EMPTY_PROFILE;
-    saveProfile({
-      ...saved,
-      companyId: id,
-      hiringId: recommendHiringWindow(company).id,
-    });
+    // 기업이 바뀌면 이전 계획은 의미가 없습니다.
+    if (saved.companyName !== name) clearPlan();
+    saveProfile({ ...saved, companyName: name });
     router.push("/spec");
-  }
-
-  function onKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
-    if (e.key === "ArrowDown") {
-      e.preventDefault();
-      setOpen(true);
-      setCursor((c) => Math.min(c + 1, results.length - 1));
-      return;
-    }
-    if (e.key === "ArrowUp") {
-      e.preventDefault();
-      setCursor((c) => Math.max(c - 1, 0));
-      return;
-    }
-    if (e.key === "Enter") {
-      e.preventDefault();
-      const target = results[cursor];
-      if (target) choose(target.id);
-      return;
-    }
-    if (e.key === "Escape") {
-      setOpen(false);
-      inputRef.current?.blur();
-    }
   }
 
   return (
     <main className="land">
       <h1 className="land-title">어디에 가고 싶으신가요?</h1>
-      <p className="land-sub">기업 하나만 정하면 나머지는 저희가 계산합니다.</p>
+      <p className="land-sub">
+        기업 이름을 적으면 거기까지 가는 계획을 만들어 드립니다.
+      </p>
 
-      <div className="search-wrap">
+      <form className="search-wrap" onSubmit={submit}>
         <div className="search-field">
-          <svg
-            className="search-icon"
-            viewBox="0 0 16 16"
-            fill="none"
-            aria-hidden
-          >
-            <circle
-              cx="7"
-              cy="7"
-              r="5"
-              stroke="currentColor"
-              strokeWidth="1.6"
-            />
+          <svg className="search-icon" viewBox="0 0 16 16" fill="none" aria-hidden>
+            <circle cx="7" cy="7" r="5" stroke="currentColor" strokeWidth="1.6" />
             <path
               d="M11 11l4 4"
               stroke="currentColor"
@@ -101,19 +57,18 @@ export default function LandingPage() {
             className="search-input"
             type="text"
             value={query}
-            placeholder="기업 · 직무 · 전공으로 찾기"
-            aria-label="목표 기업 검색"
-            aria-expanded={open}
-            onFocus={() => setOpen(true)}
+            maxLength={LIMITS.companyName}
+            placeholder="예: 현대자동차, 카카오, 국민은행"
+            aria-label="목표 기업 이름"
+            autoComplete="off"
             onChange={(e) => setQuery(e.target.value)}
-            onKeyDown={onKeyDown}
           />
 
           {query && (
             <button
               type="button"
               className="search-clear"
-              aria-label="검색어 지우기"
+              aria-label="지우기"
               onClick={() => {
                 setQuery("");
                 inputRef.current?.focus();
@@ -124,66 +79,24 @@ export default function LandingPage() {
           )}
         </div>
 
-        {open && (
-          <div className="search-panel">
-            <div className="search-panel-head">
-              {query.trim()
-                ? `${results.length}개 기업`
-                : "지금 데이터가 준비된 기업"}
-            </div>
+        <button
+          type="submit"
+          className="btn land-cta"
+          disabled={!mounted || query.trim() === ""}
+        >
+          다음 →
+        </button>
 
-            {results.length === 0 ? (
-              <p className="search-empty">
-                찾는 기업이 아직 없습니다.
-                <br />
-                프로토타입에는 7곳의 데이터만 들어 있습니다.
-              </p>
-            ) : (
-              <ul className="search-list">
-                {results.map((company, i) => (
-                  <li key={company.id}>
-                    <button
-                      type="button"
-                      className={i === cursor ? "search-item on" : "search-item"}
-                      onMouseEnter={() => setCursor(i)}
-                      onClick={() => choose(company.id)}
-                    >
-                      <div className="search-name">{company.name}</div>
-                      <div className="search-job">{company.job}</div>
-                      <div className="search-tags">
-                        <span className="search-tag">
-                          학점 <strong>{company.avgGpa.toFixed(2)}</strong>
-                        </span>
-                        <span className="search-tag">
-                          TOEIC <strong>{company.avgToeic}</strong>
-                        </span>
-                        {company.coreCerts.map((id) => (
-                          <span
-                            key={id}
-                            className="search-tag search-tag-gold"
-                          >
-                            <strong>{getCert(id)?.name ?? id}</strong> 필수
-                          </span>
-                        ))}
-                      </div>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-        )}
-
-        {!open && (
-          <p className="search-hint">
-            <kbd>↑</kbd> <kbd>↓</kbd> 로 이동, <kbd>Enter</kbd> 로 선택
-          </p>
-        )}
-      </div>
+        <p className="search-hint">
+          대기업·중견·공기업 어디든 적을 수 있습니다. 다음 화면에서 내 스펙을
+          입력합니다.
+        </p>
+      </form>
 
       <p className="land-foot">
-        프로토타입 단계라 기업·자격증 일정은 내장된 예시 데이터를 사용합니다.
-        실제 서비스에서는 채용 공고와 큐넷 시험 일정을 연동합니다.
+        채용 요건과 시험 일정은 AI가 공개 정보와 업계 관행을 근거로{" "}
+        <strong>추정</strong>합니다. 실제 접수일은 각 기업 채용 페이지와 시행처
+        공고로 반드시 확인하세요.
       </p>
     </main>
   );

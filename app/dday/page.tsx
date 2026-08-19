@@ -2,264 +2,270 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { daysUntil, formatDate, parseDate } from "../lib/dates";
 import {
-  CustomTask,
-  DDAY_FILTERS,
-  DdayEvent,
-  DdayKind,
-  Plan,
-  Profile,
-  URGENT_DAYS,
-  applyEdits,
-  buildDdayEvents,
-  buildPlan,
-  groupDdayEvents,
-  parseDate,
-} from "../lib/planner";
-import {
-  loadCustomTasks,
-  loadHidden,
-  loadProfile,
-} from "../lib/storage";
+  AiPlan,
+  Milestone,
+  StoredPlan,
+  daysToGoal,
+  sortedMilestones,
+} from "../lib/plan";
+import { loadPlan } from "../lib/storage";
 
-type Clock = { days: number; hours: string; minutes: string; seconds: string };
+type EventKind = "채용" | "시험" | "과제";
 
-/** 목표일 자정까지 남은 시간을 조각으로 나눈다 */
-function remaining(iso: string): Clock {
-  const diff = Math.max(0, parseDate(iso).getTime() - new Date().getTime());
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return {
-    days: Math.floor(diff / 86_400_000),
-    hours: pad(Math.floor(diff / 3_600_000) % 24),
-    minutes: pad(Math.floor(diff / 60_000) % 60),
-    seconds: pad(Math.floor(diff / 1_000) % 60),
-  };
+type DdayEvent = {
+  id: string;
+  title: string;
+  kind: EventKind;
+  date: string;
+  days: number;
+  meta: string;
+  applyDate?: string;
+};
+
+const FILTERS: { key: "전체" | EventKind; label: string }[] = [
+  { key: "전체", label: "전체" },
+  { key: "채용", label: "채용" },
+  { key: "시험", label: "시험" },
+  { key: "과제", label: "과제" },
+];
+
+function kindOf(m: Milestone): EventKind {
+  if (m.kind === "어학" || m.kind === "자격증") return "시험";
+  return "과제";
 }
 
-export default function DdayPage() {
-  const [profile, setProfile] = useState<Profile | null>(null);
-  const [customs, setCustoms] = useState<CustomTask[]>([]);
-  const [hidden, setHidden] = useState<string[]>([]);
-  const [mounted, setMounted] = useState(false);
+/** 남은 일수로 묶습니다 — 급한 것부터 눈에 들어오게 */
+function bucketOf(days: number): string {
+  if (days <= 30) return "30일 안에 닥칩니다";
+  if (days <= 120) return "4개월 안";
+  return "그 이후";
+}
 
-  const [filter, setFilter] = useState<"전체" | DdayKind>("전체");
-  const [closed, setClosed] = useState<string[]>(["later"]);
-  const [clock, setClock] = useState<Clock | null>(null);
+const BUCKET_HINT: Record<string, string> = {
+  "30일 안에 닥칩니다": "지금 손대야 하는 것",
+  "4개월 안": "준비를 시작할 시점",
+  "그 이후": "머리에만 넣어두면 되는 것",
+};
+
+export default function DdayPage() {
+  const [stored, setStored] = useState<StoredPlan | null>(null);
+  const [mounted, setMounted] = useState(false);
+  const [filter, setFilter] = useState<"전체" | EventKind>("전체");
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+  const [now, setNow] = useState<Date | null>(null);
 
   useEffect(() => {
-    setProfile(loadProfile());
-    setCustoms(loadCustomTasks());
-    setHidden(loadHidden());
+    setStored(loadPlan());
     setMounted(true);
+    setNow(new Date());
+    const t = setInterval(() => setNow(new Date()), 1000);
+    return () => clearInterval(t);
   }, []);
 
-  const plan = useMemo<Plan | null>(() => {
-    if (!mounted || !profile) return null;
-    const base = buildPlan(profile);
-    return base ? applyEdits(base, customs, hidden) : null;
-  }, [mounted, profile, customs, hidden]);
+  const plan: AiPlan | null = stored?.plan ?? null;
 
-  const allEvents: DdayEvent[] = useMemo(
-    () => (plan ? buildDdayEvents(plan) : []),
-    [plan],
-  );
+  const events = useMemo<DdayEvent[]>(() => {
+    if (!plan) return [];
+    const list: DdayEvent[] = sortedMilestones(plan).map((m) => ({
+      id: m.id,
+      title: m.title,
+      kind: kindOf(m),
+      date: m.date,
+      days: daysUntil(m.date),
+      meta: m.detail,
+      applyDate: m.applyDate,
+    }));
 
-  const events = useMemo(
-    () =>
-      filter === "전체"
-        ? allEvents
-        : allEvents.filter((e) => e.kind === filter),
-    [allEvents, filter],
-  );
+    if (plan.company.applyStart) {
+      list.push({
+        id: "goal",
+        title: `${plan.company.name} ${plan.company.season} 서류 접수`,
+        kind: "채용",
+        date: plan.company.applyStart,
+        days: daysUntil(plan.company.applyStart),
+        meta: plan.company.applyEnd
+          ? `마감 ${formatDate(plan.company.applyEnd)} 예상`
+          : "",
+      });
+    }
 
-  const nearest = events[0];
-  const groups = useMemo(() => groupDdayEvents(events), [events]);
-
-  // 히어로 카운트다운을 1초마다 갱신
-  useEffect(() => {
-    if (!nearest) return;
-    setClock(remaining(nearest.date));
-    const timer = setInterval(() => setClock(remaining(nearest.date)), 1000);
-    return () => clearInterval(timer);
-  }, [nearest]);
+    return list.sort((a, b) => a.days - b.days);
+  }, [plan]);
 
   if (!mounted) {
     return <p className="page-sub">일정을 불러오는 중…</p>;
   }
 
-  if (!plan || allEvents.length === 0) {
+  if (!plan || events.length === 0) {
     return (
       <main className="card empty">
         <p className="eyebrow">D-DAY · 남은 일정</p>
         <p>
-          카운트다운할 일정이 없습니다.
+          아직 만들어진 계획이 없습니다.
           <br />
-          목표 기업을 먼저 정하면 채용·시험 일정을 모아 보여드립니다.
+          목표 기업과 스펙을 먼저 알려주세요.
         </p>
         <Link href="/" className="btn">
-          기업 고르러 가기 →
+          시작하기 →
         </Link>
       </main>
     );
   }
 
-  const urgent = nearest ? nearest.days <= URGENT_DAYS : false;
+  const nearest = events[0];
+  const goalDays = daysToGoal(plan);
+
+  // 가장 급한 일정까지 남은 시:분:초
+  let clock = { d: 0, h: "00", m: "00", s: "00" };
+  if (now && nearest) {
+    const diff = Math.max(0, parseDate(nearest.date).getTime() - now.getTime());
+    const total = Math.floor(diff / 1000);
+    clock = {
+      d: Math.floor(total / 86400),
+      h: String(Math.floor((total % 86400) / 3600)).padStart(2, "0"),
+      m: String(Math.floor((total % 3600) / 60)).padStart(2, "0"),
+      s: String(total % 60).padStart(2, "0"),
+    };
+  }
+
+  const shown = events.filter((e) => filter === "전체" || e.kind === filter);
+  const buckets = new Map<string, DdayEvent[]>();
+  for (const e of shown) {
+    const b = bucketOf(e.days);
+    if (!buckets.has(b)) buckets.set(b, []);
+    buckets.get(b)!.push(e);
+  }
 
   return (
     <main>
       <p className="eyebrow">D-DAY · 남은 일정</p>
-      <h1 className="page-title">놓치면 6개월을 기다립니다</h1>
+      <h1 className="page-title">놓치면 반년을 기다립니다</h1>
       <p className="page-sub">
-        {plan.company.name} 채용 일정과 내 플래너 과제를 급한 순서로 세웠습니다.
-        먼 일정은 접어 두었습니다.
+        {plan.company.name} 채용 일정과 내 로드맵 과제를 급한 순서로 세웠습니다.
       </p>
 
-      {nearest && clock && (
-        <div
-          className={urgent ? "hero urgent" : "hero"}
-          style={{ marginTop: 30 }}
-        >
-          <div className="hero-label">가장 급한 일정 · {nearest.kind}</div>
-          <div className="hero-title">{nearest.title}</div>
-          <div className="hero-dday">
-            {nearest.days === 0 ? "D-DAY" : `D-${nearest.days}`}
-          </div>
-          <div className="hero-clock">
-            <span className="clock-nums">
-              {clock.days}일 {clock.hours}:{clock.minutes}:
-              {/* key가 바뀔 때마다 애니메이션이 다시 재생되어 초가 튕긴다 */}
-              <span key={clock.seconds} className="clock-sec">
-                {clock.seconds}
-              </span>
-            </span>
-            <span style={{ color: "var(--muted)" }}> 남았습니다</span>
-          </div>
-          {nearest.applyNote && (
-            <div className="hero-note">{nearest.applyNote}</div>
+      <div className="notice estimate-notice">
+        <strong>모든 날짜는 AI 추정치입니다.</strong> 공식 공고로 반드시
+        확인하세요.
+      </div>
+
+      <div className="hero">
+        <div className="hero-label">가장 급한 일정 · {nearest.kind}</div>
+        <div className="hero-title">{nearest.title}</div>
+        <div className="hero-dday">D-{nearest.days}</div>
+        <div className="hero-clock">
+          <span className="clock-nums">
+            {clock.d}일 {clock.h}:{clock.m}:
+            <span className="clock-sec">{clock.s}</span>
+          </span>{" "}
+          남았습니다
+        </div>
+        <div className="hero-note">
+          {formatDate(nearest.date)} 예상
+          {nearest.meta ? ` · ${nearest.meta}` : ""}
+          {goalDays !== null && nearest.id !== "goal" && (
+            <>
+              <br />
+              최종 목적지({plan.company.name} 접수)까지 D-{goalDays}
+            </>
           )}
         </div>
-      )}
+      </div>
 
-      <div className="card" style={{ marginTop: 20 }}>
+      <div className="card">
         <div className="card-head">
           <h2 className="section-title">다가오는 일정</h2>
-          <div className="tabs">
-            {DDAY_FILTERS.map((f) => {
-              const count =
-                f.key === "전체"
-                  ? allEvents.length
-                  : allEvents.filter((e) => e.kind === f.key).length;
-              return (
-                <button
-                  key={f.key}
-                  type="button"
-                  className={filter === f.key ? "tab on" : "tab"}
-                  onClick={() => setFilter(f.key)}
-                  disabled={count === 0}
-                >
-                  {f.label}
-                  <span className="tab-count">{count}</span>
-                </button>
-              );
-            })}
-          </div>
         </div>
 
-        {groups.length === 0 && (
-          <p className="card-note">이 분류에는 남은 일정이 없습니다.</p>
-        )}
+        <div className="tabs">
+          {FILTERS.map((f) => {
+            const count =
+              f.key === "전체"
+                ? events.length
+                : events.filter((e) => e.kind === f.key).length;
+            return (
+              <button
+                key={f.key}
+                type="button"
+                className={filter === f.key ? "tab on" : "tab"}
+                onClick={() => setFilter(f.key)}
+              >
+                {f.label}
+                <span className="tab-count">{count}</span>
+              </button>
+            );
+          })}
+        </div>
 
-        {groups.map((group, gi) => {
-          const open = !closed.includes(group.key);
+        {[...buckets.entries()].map(([bucket, list]) => {
+          const isOpen = !collapsed[bucket];
           return (
-            <div
-              key={group.key}
-              className="group"
-              style={{ animationDelay: `${0.05 * gi}s` }}
-            >
+            <div key={bucket} className="group">
               <button
                 type="button"
                 className="group-head"
-                aria-expanded={open}
                 onClick={() =>
-                  setClosed((prev) =>
-                    prev.includes(group.key)
-                      ? prev.filter((k) => k !== group.key)
-                      : [...prev, group.key],
-                  )
+                  setCollapsed((p) => ({ ...p, [bucket]: !p[bucket] }))
                 }
               >
-                <span className="group-label">{group.label}</span>
-                <span className="group-hint">{group.hint}</span>
+                <span>
+                  <span className="group-label">{bucket}</span>
+                  <span className="group-hint">{BUCKET_HINT[bucket]}</span>
+                </span>
                 <span className="group-right">
-                  {group.events.length}건
-                  <span className={open ? "chev open" : "chev"}>▾</span>
+                  {list.length}건
+                  <span className={isOpen ? "chev on" : "chev"}>▾</span>
                 </span>
               </button>
 
-              {open &&
-                group.events.map((e, i) => (
-                  <EventRow
-                    key={e.id}
-                    event={e}
-                    index={i}
-                    showApply={group.key !== "later"}
-                  />
+              {isOpen &&
+                list.map((e) => (
+                  <div key={e.id} className="dday-item">
+                    <div className="dday-num">D-{e.days}</div>
+                    <div className="dday-body">
+                      <div className="dday-title">
+                        {e.title}
+                        <span
+                          className={
+                            e.kind === "채용" ? "badge badge-gold" : "badge"
+                          }
+                        >
+                          {e.kind}
+                        </span>
+                      </div>
+                      <div className="dday-meta">
+                        {formatDate(e.date)} 예상
+                        {e.meta ? ` · ${e.meta}` : ""}
+                      </div>
+                      {e.applyDate && (
+                        <div className="dday-apply">
+                          접수 시작 {formatDate(e.applyDate)} 예상 (D-
+                          {daysUntil(e.applyDate)})
+                        </div>
+                      )}
+                    </div>
+                  </div>
                 ))}
             </div>
           );
         })}
       </div>
 
-      <div className="btn-row" style={{ marginTop: 26 }}>
+      <div className="btn-row" style={{ marginTop: 24 }}>
         <Link href="/planner" className="btn">
-          ← 플래너로 돌아가기
+          ← 로드맵으로
         </Link>
         <Link href="/spec" className="btn btn-ghost">
-          스펙 다시 입력
+          스펙 고치기
         </Link>
       </div>
 
       <p className="footnote">
-        ※ 일정은 프로토타입용 예시 데이터입니다. 실제 접수일은 각 기업 채용
-        페이지와 큐넷 공고로 반드시 확인하세요.
+        ※ 일정은 AI 추정치입니다. 실제 접수일은 각 기업 채용 페이지와 시험
+        시행처 공고로 반드시 확인하세요.
       </p>
     </main>
-  );
-}
-
-function EventRow({
-  event,
-  index,
-  showApply,
-}: {
-  event: DdayEvent;
-  index: number;
-  /** 먼 일정에서는 접수 정보까지 보여주면 오히려 시끄러워진다 */
-  showApply: boolean;
-}) {
-  const soon = event.days <= URGENT_DAYS;
-  return (
-    <div className="dday-item" style={{ animationDelay: `${0.03 * index}s` }}>
-      <div className={soon ? "dday-num soon" : "dday-num"}>
-        {event.days === 0 ? "D-DAY" : `D-${event.days}`}
-      </div>
-      <div className="dday-body">
-        <div className="dday-title">
-          {event.title}
-          <span
-            className={
-              event.kind === "채용" ? "badge badge-gold" : "badge"
-            }
-          >
-            {event.kind}
-          </span>
-        </div>
-        <div className="dday-meta">{event.meta}</div>
-        {showApply && event.applyNote && (
-          <div className="dday-apply">{event.applyNote}</div>
-        )}
-      </div>
-    </div>
   );
 }
