@@ -31,3 +31,9 @@ desktop.ini
 
 .vercel
 .env*
+
+# 서비스 계정 키가 실수로 프로젝트 안에 놓이는 경우 대비
+*service-account*.json
+*service_account*.json
+gcp-key*.json
+credentials*.json

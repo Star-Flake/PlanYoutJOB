@@ -26,6 +26,7 @@ import {
   saveProfile,
 } from "../lib/storage";
 import { scoreReadiness } from "../lib/score";
+import { reasonText, useInsight } from "../lib/useInsight";
 
 /**
  * STEP 3 — 로드맵.
@@ -59,6 +60,9 @@ export default function PlannerPage() {
     const base = buildPlan(profile);
     return base ? applyEdits(base, customs, hidden) : null;
   }, [mounted, profile, customs, hidden]);
+
+  // AI 조언. 실패해도 아래 로드맵은 그대로 동작합니다.
+  const insight = useInsight(profile);
 
   function toggle(id: string) {
     setDone((prev) => {
@@ -149,6 +153,13 @@ export default function PlannerPage() {
     (h) => daysUntil(h.applyStart) > plan.daysLeft,
   );
 
+  // 경유지 id → AI 한 줄 조언
+  const tips =
+    insight.status === "ready"
+      ? new Map(insight.insight.taskTips.map((t) => [t.taskId, t.tip]))
+      : null;
+  const tipFor = (id: string) => tips?.get(id) ?? "";
+
   const ownedNames = [
     ...(profile?.ownedCerts ?? [])
       .map((id) => getCert(id)?.name)
@@ -229,6 +240,61 @@ export default function PlannerPage() {
           </div>
         </div>
       </div>
+
+      {/* ── AI 조언 ────────────────────────────── */}
+      {insight.status === "loading" && (
+        <div className="card ai-card">
+          <p className="ai-loading">AI가 이 로드맵을 읽는 중…</p>
+        </div>
+      )}
+
+      {insight.status === "ready" && (
+        <div className="card ai-card">
+          <div className="card-head">
+            <h2 className="section-title">AI 코치</h2>
+            <span className="card-note">Gemini · 날짜는 계산값 그대로</span>
+          </div>
+
+          {insight.insight.summary && (
+            <p className="ai-summary">{insight.insight.summary}</p>
+          )}
+
+          {insight.insight.priorities.length > 0 && (
+            <ol className="ai-priorities">
+              {insight.insight.priorities.map((p, i) => (
+                <li key={p.title + i} className="ai-priority">
+                  <span className="ai-priority-num">{i + 1}</span>
+                  <div>
+                    <div className="ai-priority-title">{p.title}</div>
+                    <p className="ai-priority-why">{p.why}</p>
+                  </div>
+                </li>
+              ))}
+            </ol>
+          )}
+
+          {(insight.insight.risk || insight.insight.resumeAngle) && (
+            <div className="ai-notes">
+              {insight.insight.risk && (
+                <div className="ai-note">
+                  <span className="ai-note-label">가장 큰 위험</span>
+                  <p>{insight.insight.risk}</p>
+                </div>
+              )}
+              {insight.insight.resumeAngle && (
+                <div className="ai-note">
+                  <span className="ai-note-label">자소서 방향</span>
+                  <p>{insight.insight.resumeAngle}</p>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {insight.status === "off" && insight.reason !== "not-configured" && (
+        <p className="ai-off">{reasonText(insight.reason)} · 아래 계획은 그대로 사용할 수 있습니다</p>
+      )}
 
       {plan.lateCount > 0 && (
         <div className="notice notice-warn">
@@ -328,6 +394,10 @@ export default function PlannerPage() {
                       원서 접수 {formatDate(task.applyStart)} 시작 (D-
                       {daysUntil(task.applyStart)})
                     </div>
+                  )}
+
+                  {tipFor(task.id) && (
+                    <p className="road-tip">{tipFor(task.id)}</p>
                   )}
 
                   <div className="road-actions">

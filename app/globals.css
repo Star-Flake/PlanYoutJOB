@@ -1965,3 +1965,119 @@ body {
     font-size: 19px;
   }
 }
+
+/* ══════════════════════════════════════════
+   AI 코치 블록
+   ══════════════════════════════════════════ */
+
+.ai-card {
+  border-color: var(--gold-edge);
+}
+
+.ai-loading {
+  font-size: 15px;
+  color: var(--muted);
+  letter-spacing: -0.3px;
+}
+
+.ai-summary {
+  font-size: 17px;
+  line-height: 1.55;
+  letter-spacing: -0.374px;
+  color: var(--ink);
+}
+
+.ai-priorities {
+  list-style: none;
+  counter-reset: none;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  margin-top: 20px;
+}
+
+.ai-priority {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.ai-priority-num {
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+  border-radius: var(--r-pill);
+  background: var(--gold-deep);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  display: grid;
+  place-items: center;
+  margin-top: 2px;
+}
+
+.ai-priority-title {
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -0.374px;
+  color: var(--ink);
+}
+
+.ai-priority-why {
+  margin-top: 3px;
+  font-size: 14px;
+  line-height: 1.55;
+  letter-spacing: -0.224px;
+  color: var(--muted);
+}
+
+.ai-notes {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 20px;
+  margin-top: 24px;
+  padding-top: 20px;
+  border-top: 1px solid var(--hairline-soft);
+}
+
+.ai-note-label {
+  display: block;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: -0.12px;
+  color: var(--gold-deep);
+  margin-bottom: 5px;
+}
+
+.ai-note p {
+  font-size: 14px;
+  line-height: 1.55;
+  letter-spacing: -0.224px;
+  color: var(--ink-2);
+}
+
+.ai-off {
+  margin-top: var(--s-lg);
+  font-size: 13px;
+  letter-spacing: -0.2px;
+  color: var(--muted-light);
+}
+
+/* 로드맵 경유지에 붙는 한 줄 조언 */
+.road-tip {
+  margin-top: 8px;
+  padding: 9px 12px;
+  border-radius: var(--r-sm);
+  background: var(--gold-soft);
+  font-size: 13.5px;
+  line-height: 1.55;
+  letter-spacing: -0.2px;
+  color: var(--ink-2);
+}
+
+@media (max-width: 735px) {
+  .ai-notes {
+    grid-template-columns: 1fr;
+    gap: 16px;
+  }
+}

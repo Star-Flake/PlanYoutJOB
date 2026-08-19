@@ -7,6 +7,7 @@ import { Plan, Profile, buildPlan, formatDate } from "../lib/planner";
 import { loadProfile } from "../lib/storage";
 import { Readiness, scoreReadiness, scoreTone } from "../lib/score";
 import { topicParticle } from "../lib/korean";
+import { useInsight } from "../lib/useInsight";
 
 export default function ReportPage() {
   const [profile, setProfile] = useState<Profile | null>(null);
@@ -27,6 +28,8 @@ export default function ReportPage() {
     () => (plan && profile ? scoreReadiness(profile, plan.company, plan) : null),
     [plan, profile],
   );
+
+  const insight = useInsight(profile);
 
   if (!mounted) {
     return <p className="page-sub">분석 결과를 불러오는 중…</p>;
@@ -106,6 +109,24 @@ export default function ReportPage() {
           </span>
         </div>
       </div>
+
+      {insight.status === "ready" && insight.insight.summary && (
+        <div className="card ai-card">
+          <div className="card-head">
+            <h2 className="section-title">AI 코치의 총평</h2>
+            <span className="card-note">Gemini · 점수와 날짜는 계산값</span>
+          </div>
+          <p className="ai-summary">{insight.insight.summary}</p>
+          {insight.insight.risk && (
+            <div className="ai-notes" style={{ gridTemplateColumns: "1fr" }}>
+              <div className="ai-note">
+                <span className="ai-note-label">가장 큰 위험</span>
+                <p>{insight.insight.risk}</p>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* 항목별 분해 */}
       <div className="card">
